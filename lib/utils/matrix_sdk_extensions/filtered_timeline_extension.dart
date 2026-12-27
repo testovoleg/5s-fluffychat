@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:fluffychat/config/setting_keys.dart';
+import 'package:fluffychat/utils/five_s_room.dart';
 import 'package:matrix/matrix.dart';
 
 extension VisibleInGuiExtension on List<Event> {
@@ -21,12 +22,14 @@ extension VisibleInGuiExtension on List<Event> {
     } else if (event.relationshipType == RelationshipTypes.thread) {
       return false;
     }
-    return event.isVisibleInGui || event.eventId == exceptionEventId;
+    return event.isVisibleInGui ||
+        (event.eventId == exceptionEventId && !event.isRoomUpdateCommand);
   }).toList();
 }
 
 extension IsStateExtension on Event {
   bool get isVisibleInGui =>
+      !isRoomUpdateCommand &&
       // always filter out edit and reaction relationships
       !{
         RelationshipTypes.edit,

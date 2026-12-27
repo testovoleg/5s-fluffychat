@@ -42,11 +42,6 @@ class PermissionsListTile extends StatelessWidget {
         case 'invite':
           return L10n.of(context).inviteOtherUsers;
       }
-    } else if (category == 'notifications') {
-      switch (permissionKey) {
-        case 'rooms':
-          return L10n.of(context).sendRoomNotifications;
-      }
     } else if (category == 'events') {
       switch (permissionKey) {
         case EventTypes.RoomName:

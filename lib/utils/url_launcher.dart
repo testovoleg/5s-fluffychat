@@ -6,6 +6,7 @@
 import 'package:collection/collection.dart' show IterableExtension;
 import 'package:fluffychat/config/app_config.dart';
 import 'package:fluffychat/l10n/l10n.dart';
+import 'package:fluffychat/utils/chat_invite.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/show_ok_cancel_alert_dialog.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/user_dialog.dart';
 import 'package:fluffychat/widgets/future_loading_dialog.dart';
@@ -34,7 +35,8 @@ class UrlLauncher {
   Future<void> launchUrl() async {
     final l10n = L10n.of(context);
     final scaffoldMessenger = ScaffoldMessenger.of(context);
-    if (url!.toLowerCase().startsWith(AppConfig.deepLinkPrefix) ||
+    if (ChatInvite.fromUrl(url!) != null ||
+        url!.toLowerCase().startsWith(AppConfig.deepLinkPrefix) ||
         url!.toLowerCase().startsWith(AppConfig.inviteLinkPrefix) ||
         {'#', '@', '!', '+', '\$'}.contains(url![0]) ||
         url!.toLowerCase().startsWith(AppConfig.schemePrefix)) {
@@ -123,12 +125,14 @@ class UrlLauncher {
     );
   }
 
-  Future<void> openMatrixToUrl() async {
+  Future<void> openMatrixToUrl({Room? space}) async {
     final matrix = Matrix.of(context);
-    final url = this.url!.replaceFirst(
-      AppConfig.deepLinkPrefix,
-      AppConfig.inviteLinkPrefix,
-    );
+    final url =
+        ChatInvite.fromUrl(this.url!) ??
+        this.url!.replaceFirst(
+          AppConfig.deepLinkPrefix,
+          AppConfig.inviteLinkPrefix,
+        );
 
     // The identifier might be a matrix.to url and needs escaping. Or, it might have multiple
     // identifiers (room id & event id), or it might also have a query part.
@@ -247,6 +251,7 @@ class UrlLauncher {
         context: context,
         profile: profileResult.result!,
         noProfileWarning: noProfileWarning,
+        space: space,
       );
     }
   }

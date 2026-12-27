@@ -11,6 +11,8 @@ import 'package:fluffychat/config/app_config.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/chat_list/chat_list_view.dart';
 import 'package:fluffychat/pages/chat_list/space_rail_order.dart';
+import 'package:fluffychat/pages/chat_list/status_dialog.dart';
+import 'package:fluffychat/utils/chat_invite.dart';
 import 'package:fluffychat/utils/error_reporter.dart';
 import 'package:fluffychat/utils/localized_exception_extension.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_locals.dart';
@@ -26,7 +28,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_shortcuts_new/flutter_shortcuts_new.dart';
 import 'package:go_router/go_router.dart';
-import 'package:matrix/matrix.dart' as sdk;
 import 'package:matrix/matrix.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
@@ -36,21 +37,15 @@ import '../../config/themes.dart';
 import '../../utils/url_launcher.dart';
 import '../../widgets/matrix.dart';
 
-enum ActiveFilter { allChats, spaces, unread, groups, messages, tag }
+enum ActiveFilter { allChats, unread, tag }
 
 extension LocalizedActiveFilter on ActiveFilter {
   String toLocalizedString(BuildContext context) {
     switch (this) {
       case ActiveFilter.allChats:
         return L10n.of(context).all;
-      case ActiveFilter.spaces:
-        return L10n.of(context).spaces;
-      case ActiveFilter.messages:
-        return L10n.of(context).messages;
       case ActiveFilter.unread:
         return L10n.of(context).unread;
-      case ActiveFilter.groups:
-        return L10n.of(context).groups;
       case ActiveFilter.tag:
         throw 'Tags should not directly be displayed!';
     }
@@ -206,12 +201,6 @@ class ChatListController extends State<ChatList>
     switch (activeFilter) {
       case ActiveFilter.allChats:
         return (room) => !room.isSpace && !archiveRoomIds.contains(room.id);
-      case ActiveFilter.messages:
-        return (room) => !room.isSpace && room.isDirectChat;
-      case ActiveFilter.groups:
-        return (room) => !room.isSpace && !room.isDirectChat;
-      case ActiveFilter.spaces:
-        return (room) => room.isSpace;
       case ActiveFilter.unread:
         return (room) => room.isUnreadOrInvited && !room.isSpace;
       case ActiveFilter.tag:
@@ -221,126 +210,34 @@ class ChatListController extends State<ChatList>
 
   List<Room> get filteredRooms {
     final client = Matrix.of(context).client;
-    final rooms = client.rooms
+    if (isSearchMode) {
+      // Search all chats, including those hidden by the current filter or archive.
+      final query = searchController.text.trim().toLowerCase();
+      final locals = MatrixLocals(L10n.of(context));
+      return client.rooms
+          .where(
+            (room) =>
+                !room.isSpace &&
+                room
+                    .getLocalizedDisplayname(locals)
+                    .toLowerCase()
+                    .contains(query),
+          )
+          .toList();
+    }
+    return client.rooms
         .where(getRoomFilterByActiveFilter(activeFilter))
         .toList();
-    if (activeFilter != ActiveFilter.spaces) return rooms;
-    final userId = client.userID;
-    if (userId == null) return rooms;
-    return SpaceRailOrder.apply(rooms, SpaceRailOrder.load(userId));
   }
 
   bool isSearchMode = false;
-  Future<QueryPublicRoomsResponse>? publicRoomsResponse;
-  String? searchServer;
-  Timer? _coolDown;
-  SearchUserDirectoryResponse? userSearchResult;
-  QueryPublicRoomsResponse? roomSearchResult;
-
-  bool isSearching = false;
-  static const String _serverStoreNamespace = 'im.fluffychat.search.server';
-
-  Future<void> setServer() async {
-    final matrix = Matrix.of(context);
-    final l10n = L10n.of(context);
-    final newServer = await showTextInputDialog(
-      useRootNavigator: false,
-      title: l10n.changeTheHomeserver,
-      context: context,
-      okLabel: l10n.ok,
-      cancelLabel: l10n.cancel,
-      prefixText: 'https://',
-      hintText: matrix.client.homeserver?.host,
-      initialText: searchServer,
-      keyboardType: TextInputType.url,
-      autocorrect: false,
-      validator: (server) =>
-          server.contains('.') == true ? null : l10n.invalidServerName,
-    );
-    if (newServer == null) return;
-    if (!mounted) return;
-    matrix.store.setString(_serverStoreNamespace, newServer);
-    setState(() {
-      searchServer = newServer;
-    });
-    _coolDown?.cancel();
-    _coolDown = Timer(const Duration(milliseconds: 500), _search);
-  }
-
   final TextEditingController searchController = TextEditingController();
   final FocusNode searchFocusNode = FocusNode();
 
-  Future<void> _search() async {
-    final client = Matrix.of(context).client;
-    final scaffoldMessenger = ScaffoldMessenger.of(context);
-    if (!isSearching) {
-      setState(() {
-        isSearching = true;
-      });
-    }
-    SearchUserDirectoryResponse? userSearchResult;
-    QueryPublicRoomsResponse? roomSearchResult;
-    final searchQuery = searchController.text.trim();
-    try {
-      roomSearchResult = await client.queryPublicRooms(
-        server: searchServer,
-        filter: PublicRoomQueryFilter(genericSearchTerm: searchQuery),
-        limit: 20,
-      );
-
-      if (searchQuery.isValidMatrixIdStrict() &&
-          searchQuery.sigil == '#' &&
-          roomSearchResult.chunk.any(
-                (room) => room.canonicalAlias == searchQuery,
-              ) ==
-              false) {
-        final response = await client.getRoomIdByAlias(searchQuery);
-        final roomId = response.roomId;
-        if (roomId != null) {
-          roomSearchResult.chunk.add(
-            PublishedRoomsChunk(
-              name: searchQuery,
-              guestCanJoin: false,
-              numJoinedMembers: 0,
-              roomId: roomId,
-              worldReadable: false,
-              canonicalAlias: searchQuery,
-            ),
-          );
-        }
-      }
-      userSearchResult = await client.searchUserDirectory(
-        searchController.text,
-        limit: 20,
-      );
-    } catch (e, s) {
-      Logs().w('Searching has crashed', e, s);
-      if (!mounted) return;
-      scaffoldMessenger.showSnackBar(
-        SnackBar(content: Text(e.toLocalizedString(context))),
-      );
-    }
-    if (!isSearchMode) return;
+  void onSearchEnter(String text) {
     setState(() {
-      isSearching = false;
-      this.roomSearchResult = roomSearchResult;
-      this.userSearchResult = userSearchResult;
+      isSearchMode = text.trim().isNotEmpty;
     });
-  }
-
-  void onSearchEnter(String text, {bool globalSearch = true}) {
-    if (text.isEmpty) {
-      cancelSearch(unfocus: false);
-      return;
-    }
-
-    setState(() {
-      isSearchMode = true;
-    });
-    _coolDown?.cancel();
-    if (globalSearch) {
-      _coolDown = Timer(const Duration(milliseconds: 500), _search);
-    }
   }
 
   void openNavrail() {
@@ -356,27 +253,19 @@ class ChatListController extends State<ChatList>
       isSearchMode = true;
     });
     searchFocusNode.requestFocus();
-    _coolDown?.cancel();
-    _coolDown = Timer(const Duration(milliseconds: 500), _search);
   }
 
-  void cancelSearch({bool unfocus = true}) {
+  void cancelSearch() {
     setState(() {
       searchController.clear();
       isSearchMode = false;
-      roomSearchResult = userSearchResult = null;
-      isSearching = false;
     });
-    if (unfocus) searchFocusNode.unfocus();
+    searchFocusNode.unfocus();
   }
 
   BoxConstraints? snappingSheetContainerSize;
 
   final ScrollController scrollController = ScrollController();
-
-  final StreamController<Client> _clientStream = StreamController.broadcast();
-
-  Stream<Client> get clientStream => _clientStream.stream;
 
   void addAccountAction() => context.go('/rooms/settings/account');
 
@@ -456,9 +345,6 @@ class ChatListController extends State<ChatList>
     Matrix.of(context).voipPlugin?.context = context;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        searchServer = Matrix.of(
-          context,
-        ).store.getString(_serverStoreNamespace);
         Matrix.of(context).backgroundPush?.setupPush();
       }
 
@@ -507,7 +393,6 @@ class ChatListController extends State<ChatList>
     searchController.dispose();
     searchFocusNode.dispose();
     scrollController.dispose();
-    _clientStream.close();
     super.dispose();
   }
 
@@ -543,16 +428,8 @@ class ChatListController extends State<ChatList>
       Offset.zero & overlay.size,
     );
 
-    final spacesWithPowerLevels = room.client.rooms
-        .where(
-          (space) =>
-              space.isSpace &&
-              space.canChangeStateEvent(EventTypes.SpaceChild) &&
-              !space.spaceChildren.any((c) => c.roomId == room.id),
-        )
-        .toList();
-
-    var action = await showMenu<ChatContextAction>(
+    final selectedTag = activeTag;
+    final action = await showMenu<ChatContextAction>(
       context: posContext,
       position: position,
       items: [
@@ -568,8 +445,12 @@ class ChatListController extends State<ChatList>
                   name: space.getLocalizedDisplayname(),
                 ),
                 const SizedBox(width: 12),
-                Text(
-                  L10n.of(context).goToSpace(space.getLocalizedDisplayname()),
+                Flexible(
+                  child: Text(
+                    L10n.of(context).goToSpace(space.getLocalizedDisplayname()),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ],
             ),
@@ -613,24 +494,44 @@ class ChatListController extends State<ChatList>
               ],
             ),
           ),
-          if (!room.isLowPriority)
-            PopupMenuItem(
-              value: ChatContextAction.favorite,
-              child: Row(
-                mainAxisSize: .min,
-                children: [
-                  Icon(
-                    room.isFavourite ? Icons.push_pin : Icons.push_pin_outlined,
-                  ),
-                  const SizedBox(width: 12),
-                  Text(
-                    room.isFavourite
-                        ? L10n.of(context).unpin
-                        : L10n.of(context).pin,
-                  ),
-                ],
-              ),
+          PopupMenuItem(
+            value: ChatContextAction.favorite,
+            child: Row(
+              mainAxisSize: .min,
+              children: [
+                Icon(
+                  room.isFavourite ? Icons.push_pin : Icons.push_pin_outlined,
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  room.isFavourite
+                      ? L10n.of(context).unpin
+                      : L10n.of(context).pin,
+                ),
+              ],
             ),
+          ),
+          PopupMenuItem(
+            value: selectedTag == null
+                ? ChatContextAction.addTag
+                : ChatContextAction.removeTag,
+            child: Row(
+              mainAxisSize: .min,
+              children: [
+                Icon(
+                  selectedTag == null
+                      ? Icons.bookmark_add_outlined
+                      : Icons.bookmark_remove_outlined,
+                ),
+                const SizedBox(width: 12),
+                Text(
+                  selectedTag == null
+                      ? L10n.of(context).addTag
+                      : L10n.of(context).removeTag,
+                ),
+              ],
+            ),
+          ),
         ],
         PopupMenuItem(
           value: ChatContextAction.leave,
@@ -655,17 +556,17 @@ class ChatListController extends State<ChatList>
         ),
         if (room.membership == Membership.invite)
           PopupMenuItem(
-            value: ChatContextAction.block,
+            value: ChatContextAction.muteSender,
             child: Row(
               mainAxisSize: .min,
               children: [
                 Icon(
-                  Icons.block_outlined,
+                  Icons.notifications_off_outlined,
                   color: Theme.of(context).colorScheme.onErrorContainer,
                 ),
                 const SizedBox(width: 12),
                 Text(
-                  L10n.of(context).block,
+                  L10n.of(context).mute,
                   style: TextStyle(
                     color: Theme.of(context).colorScheme.onErrorContainer,
                   ),
@@ -673,91 +574,9 @@ class ChatListController extends State<ChatList>
               ],
             ),
           ),
-        if (room.membership == Membership.join)
-          PopupMenuItem(
-            value: ChatContextAction.showMore,
-            child: Row(
-              mainAxisSize: .min,
-              children: [
-                Icon(Icons.adaptive.more_outlined),
-                const SizedBox(width: 12),
-                Text(L10n.of(context).more),
-              ],
-            ),
-          ),
       ],
     );
-    if (!posContext.mounted || !mounted) return;
-    if (action == ChatContextAction.showMore) {
-      action = await showMenu<ChatContextAction>(
-        context: posContext,
-        position: position,
-        items: [
-          if (!room.isFavourite)
-            PopupMenuItem(
-              value: ChatContextAction.lowPriority,
-              child: Row(
-                mainAxisSize: .min,
-                children: [
-                  Icon(
-                    room.isLowPriority
-                        ? Icons.low_priority
-                        : Icons.low_priority_outlined,
-                  ),
-                  const SizedBox(width: 12),
-                  Flexible(
-                    child: Text(
-                      room.isLowPriority
-                          ? L10n.of(context).unsetLowPriority
-                          : L10n.of(context).setLowPriority,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (activeTag == null)
-            PopupMenuItem(
-              value: ChatContextAction.addTag,
-              child: Row(
-                mainAxisSize: .min,
-                children: [
-                  Icon(Icons.bookmark_add_outlined),
-                  const SizedBox(width: 12),
-                  Text(L10n.of(context).addTag),
-                ],
-              ),
-            )
-          else
-            PopupMenuItem(
-              value: ChatContextAction.removeTag,
-              child: Row(
-                mainAxisSize: .min,
-                children: [
-                  Icon(Icons.bookmark_remove_outlined),
-                  const SizedBox(width: 12),
-                  Text(L10n.of(context).removeTag),
-                ],
-              ),
-            ),
-          if (spacesWithPowerLevels.isNotEmpty)
-            PopupMenuItem(
-              value: ChatContextAction.addToSpace,
-              child: Row(
-                mainAxisSize: .min,
-                children: [
-                  const Icon(Icons.group_work_outlined),
-                  const SizedBox(width: 12),
-                  Text(L10n.of(context).addToSpace),
-                ],
-              ),
-            ),
-        ],
-      );
-    }
-
-    if (action == null) return;
-    if (!mounted) return;
+    if (action == null || !mounted || !posContext.mounted) return;
 
     switch (action) {
       case ChatContextAction.goToSpace:
@@ -785,13 +604,13 @@ class ChatListController extends State<ChatList>
           ),
         );
         return;
-      case ChatContextAction.block:
+      case ChatContextAction.muteSender:
         final inviteEvent = room.getState(
           EventTypes.RoomMember,
           room.client.userID!,
         );
         context.go(
-          '/rooms/settings/security/ignorelist',
+          '/rooms/settings/notifications/muted-users',
           extra: inviteEvent?.senderId,
         );
       case ChatContextAction.leave:
@@ -808,33 +627,6 @@ class ChatListController extends State<ChatList>
 
         await showFutureLoadingDialog(context: context, future: room.leave);
 
-        return;
-      case ChatContextAction.addToSpace:
-        final space = await showModalActionPopup(
-          context: context,
-          title: L10n.of(context).space,
-          actions: spacesWithPowerLevels
-              .map(
-                (space) => AdaptiveModalAction(
-                  value: space,
-                  label: space.getLocalizedDisplayname(
-                    MatrixLocals(L10n.of(context)),
-                  ),
-                ),
-              )
-              .toList(),
-        );
-        if (space == null) return;
-        if (!mounted) return;
-        await showFutureLoadingDialog(
-          context: context,
-          future: () => space.setSpaceChild(room.id),
-        );
-      case ChatContextAction.lowPriority:
-        await showFutureLoadingDialog(
-          context: context,
-          future: () => room.setLowPriority(!room.isLowPriority),
-        );
         return;
       case ChatContextAction.addTag:
         final existingTags = List.of(roomTags.keys);
@@ -853,20 +645,20 @@ class ChatListController extends State<ChatList>
               }),
               AdaptiveModalAction(
                 label: L10n.of(context).createNewTag,
-                value: null,
+                value: '',
               ),
             ],
           );
-          if (!mounted) return;
+          if (!mounted || tag == null) return;
+          if (tag.isEmpty) tag = null;
         }
         tag ??= await showTextInputDialog(
           context: context,
           title: L10n.of(context).addTag,
           hintText: L10n.of(context).tagName,
         );
-        final newTag = tag;
-        if (!mounted) return;
-        if (newTag == null) return;
+        final newTag = tag?.trim();
+        if (!mounted || newTag == null || newTag.isEmpty) return;
         await showFutureLoadingDialog(
           context: context,
           future: () => room.addTag('u.$newTag'),
@@ -875,11 +667,9 @@ class ChatListController extends State<ChatList>
       case ChatContextAction.removeTag:
         await showFutureLoadingDialog(
           context: context,
-          future: () => room.removeTag(activeTag!),
+          future: () => room.removeTag(selectedTag!),
         );
         return;
-      case ChatContextAction.showMore:
-        throw ('Should not be handled!');
     }
   }
 
@@ -889,7 +679,9 @@ class ChatListController extends State<ChatList>
     roomTags.clear();
     for (final room in Matrix.of(context).client.rooms) {
       for (final tag in room.tags.keys) {
-        if (tag.startsWith('u.')) roomTags[tag] = (roomTags[tag] ?? 0) + 1;
+        if (tag.startsWith('u.') && tag.substring(2).trim().isNotEmpty) {
+          roomTags[tag] = (roomTags[tag] ?? 0) + 1;
+        }
       }
     }
     setState(() {
@@ -901,32 +693,25 @@ class ChatListController extends State<ChatList>
   }
 
   Future<void> setStatus() async {
-    final l10n = L10n.of(context);
     final client = Matrix.of(context).client;
-    final currentPresence = await client.fetchCurrentPresence(client.userID!);
-    if (!mounted) return;
-    final input = await showTextInputDialog(
-      useRootNavigator: false,
+    final userId = client.userID!;
+    // Read the saved status even if the last update has not reached sync yet.
+    final presence = await showFutureLoadingDialog(
       context: context,
-      title: l10n.setStatus,
-      message: l10n.leaveEmptyToClearStatus,
-      okLabel: l10n.ok,
-      cancelLabel: l10n.cancel,
-      hintText: l10n.statusExampleMessage,
-      maxLines: 6,
-      minLines: 1,
-      maxLength: 255,
-      initialText: currentPresence.statusMsg,
+      future: () => client.getPresence(userId),
     );
-    if (input == null) return;
-    if (!mounted) return;
+    if (!mounted || presence.error != null) return;
+    final current = presence.result?.statusMsg ?? '';
+    final input = await showDialog<String>(
+      context: context,
+      useRootNavigator: false,
+      builder: (_) => StatusDialog(currentStatus: current),
+    );
+    if (!mounted || input == null || input == current) return;
     await showFutureLoadingDialog(
       context: context,
-      future: () => client.setPresence(
-        client.userID!,
-        PresenceType.online,
-        statusMsg: input,
-      ),
+      future: () =>
+          client.setPresence(userId, PresenceType.online, statusMsg: input),
     );
   }
 
@@ -947,6 +732,9 @@ class ChatListController extends State<ChatList>
     setState(() {
       initialSyncComplete = true;
     });
+
+    // All sign-in flows return here. Wait for m.direct before opening the invite.
+    ChatInvite.resumeAfterSync(GoRouter.of(context));
   }
 
   void setActiveFilter(ActiveFilter filter, String? tag) {
@@ -969,7 +757,6 @@ class ChatListController extends State<ChatList>
       _activeSpaceId = null;
       Matrix.of(context).setActiveClient(client);
     });
-    _clientStream.add(client);
   }
 
   void setActiveBundle(String bundle) {
@@ -1069,13 +856,10 @@ enum EditBundleAction { addToBundle, removeFromBundle }
 enum ChatContextAction {
   goToSpace,
   favorite,
-  lowPriority,
   addTag,
   removeTag,
   markUnread,
   mute,
   leave,
-  addToSpace,
-  block,
-  showMore,
+  muteSender,
 }

@@ -3,7 +3,6 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:fluffychat/config/setting_keys.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/show_ok_cancel_alert_dialog.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/show_text_input_dialog.dart';
@@ -150,15 +149,6 @@ class SettingsSecurityController extends State<SettingsSecurity> {
         future: () => matrix.client.logout(),
       );
     }
-  }
-
-  Future<void> dehydrateAction() => Matrix.of(context).dehydrateAction(context);
-
-  Future<void> changeShareKeysWith(ShareKeysWith? shareKeysWith) async {
-    if (shareKeysWith == null) return;
-    AppSettings.shareKeysWith.setItem(shareKeysWith.name);
-    Matrix.of(context).client.shareKeysWith = shareKeysWith;
-    setState(() {});
   }
 
   @override

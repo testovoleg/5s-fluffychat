@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:fluffychat/l10n/l10n.dart';
+import 'package:fluffychat/utils/sender_mute.dart';
 import 'package:fluffychat/widgets/future_loading_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:matrix/matrix.dart';
@@ -34,10 +35,12 @@ class SettingsIgnoreListController extends State<SettingsIgnoreList> {
 
   String? errorText;
 
-  void ignoreUser(BuildContext context) {
+  Future<void> muteUser() async {
     final userId = controller.text.trim();
     if (userId.isEmpty) return;
-    if (!userId.isValidMatrixIdStrict() || userId.sigil != '@') {
+    if (userId == Matrix.of(context).client.userID ||
+        !userId.isValidMatrixIdStrict() ||
+        userId.sigil != '@') {
       setState(() {
         errorText = L10n.of(context).invalidInput;
       });
@@ -48,12 +51,11 @@ class SettingsIgnoreListController extends State<SettingsIgnoreList> {
     });
 
     final client = Matrix.of(context).client;
-    showFutureLoadingDialog(
+    final result = await showFutureLoadingDialog(
       context: context,
-      future: () => client.ignoreUser(userId),
+      future: () => SenderMute.set(client, userId, true),
     );
-    setState(() {});
-    controller.clear();
+    if (mounted && !result.isError) controller.clear();
   }
 
   @override

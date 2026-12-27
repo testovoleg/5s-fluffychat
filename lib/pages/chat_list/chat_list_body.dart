@@ -4,21 +4,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:fluffychat/config/setting_keys.dart';
+import 'package:fluffychat/config/themes.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/chat_list/chat_list.dart';
 import 'package:fluffychat/pages/chat_list/chat_list_item.dart';
+import 'package:fluffychat/pages/chat_list/client_chooser_button.dart';
 import 'package:fluffychat/pages/chat_list/dummy_chat_list_item.dart';
 import 'package:fluffychat/pages/chat_list/empty_chats_placeholder.dart';
 import 'package:fluffychat/pages/chat_list/search_title.dart';
 import 'package:fluffychat/pages/chat_list/space_view.dart';
 import 'package:fluffychat/utils/stream_extension.dart';
-import 'package:fluffychat/widgets/adaptive_dialogs/public_room_dialog.dart';
-import 'package:fluffychat/widgets/avatar.dart';
+import 'package:fluffychat/widgets/pwa_install_offer.dart';
 import 'package:flutter/material.dart';
 import 'package:matrix/matrix.dart';
 
-import '../../config/themes.dart';
-import '../../widgets/adaptive_dialogs/user_dialog.dart';
 import '../../widgets/matrix.dart';
 import 'chat_list_header.dart';
 
@@ -30,11 +29,13 @@ class ChatListViewBody extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final client = Matrix.of(context).client;
+    final compact = !FluffyThemes.isColumnMode(context);
     final activeSpace = controller.activeSpaceId;
     if (activeSpace != null) {
       return SpaceView(
         key: ValueKey(activeSpace),
         spaceId: activeSpace,
+        profileButton: ClientChooserButton(controller),
         onBack: controller.clearActiveSpace,
         onChatTab: controller.onChatTap,
         activeChat: controller.activeChat,
@@ -50,24 +51,20 @@ class ChatListViewBody extends StatelessWidget {
       }
     }
 
-    final publicRooms = controller.roomSearchResult?.chunk
-        .where((room) => room.roomType != 'm.space')
-        .toList();
-    final publicSpaces = controller.roomSearchResult?.chunk
-        .where((room) => room.roomType == 'm.space')
-        .toList();
-    final userSearchResult = controller.userSearchResult;
     const dummyChatCount = 4;
-    final filter = controller.searchController.text.toLowerCase();
     return StreamBuilder(
       key: ValueKey(client.userID.toString()),
       stream: client.onSync.stream
           .where((s) => s.hasRoomUpdate)
           .rateLimit(const Duration(seconds: 1)),
       builder: (context, _) {
+        final archivedIds = controller.isSearchMode
+            ? ChatListController.archiveSpaceChildIds(client)
+            : const <String>{};
         final rooms = controller.filteredRooms
             .where(
               (room) =>
+                  controller.isSearchMode ||
                   !AppSettings.hideRoomsInSpaces.value ||
                   spaceDelegateCandidates[room.id] == null,
             )
@@ -79,108 +76,60 @@ class ChatListViewBody extends StatelessWidget {
             ChatListHeader(controller: controller),
             SliverList(
               delegate: SliverChildListDelegate([
-                if (controller.isSearchMode) ...[
-                  SearchTitle(
-                    title: L10n.of(context).publicRooms,
-                    icon: const Icon(Icons.explore_outlined),
-                  ),
-                  PublicRoomsHorizontalList(publicRooms: publicRooms),
-                  SearchTitle(
-                    title: L10n.of(context).publicSpaces,
-                    icon: const Icon(Icons.workspaces_outlined),
-                  ),
-                  PublicRoomsHorizontalList(publicRooms: publicSpaces),
-                  SearchTitle(
-                    title: L10n.of(context).users,
-                    icon: const Icon(Icons.group_outlined),
-                  ),
-                  AnimatedContainer(
-                    clipBehavior: Clip.hardEdge,
-                    decoration: const BoxDecoration(),
-                    height:
-                        userSearchResult == null ||
-                            userSearchResult.results.isEmpty
-                        ? 0
-                        : 106,
-                    duration: FluffyThemes.animationDuration,
-                    curve: FluffyThemes.animationCurve,
-                    child: userSearchResult == null
-                        ? null
-                        : ListView.builder(
-                            scrollDirection: Axis.horizontal,
-                            itemCount: userSearchResult.results.length,
-                            itemBuilder: (context, i) => _SearchItem(
-                              title:
-                                  userSearchResult.results[i].displayName ??
-                                  userSearchResult
-                                      .results[i]
-                                      .userId
-                                      .localpart ??
-                                  L10n.of(context).unknownDevice,
-                              avatar: userSearchResult.results[i].avatarUrl,
-                              onPressed: () => UserDialog.show(
-                                context: context,
-                                profile: userSearchResult.results[i],
-                              ),
-                            ),
-                          ),
-                  ),
-                ],
                 if (client.rooms.isNotEmpty && !controller.isSearchMode)
                   Container(
-                    height: 36 + 8 + 8,
-                    padding: EdgeInsets.symmetric(vertical: 8),
+                    height: compact ? 48 : 52,
+                    padding: EdgeInsets.symmetric(vertical: compact ? 0 : 8),
                     child: ListView(
-                      padding: const EdgeInsets.symmetric(horizontal: 12.0),
+                      padding: EdgeInsets.symmetric(
+                        horizontal: compact ? 5 : 12,
+                      ),
                       scrollDirection: Axis.horizontal,
                       children: [
-                        ...ActiveFilter.values
-                            .where((filter) => filter != ActiveFilter.tag)
-                            .map(
-                              (filter) => Padding(
+                        for (final filter in ActiveFilter.values)
+                          if (filter == ActiveFilter.tag)
+                            for (final tag in controller.roomTags.keys)
+                              Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 3.0,
                                 ),
                                 child: Center(
                                   child: _ListFilterChip(
-                                    selected: filter == controller.activeFilter,
-                                    onSelected: () => controller
-                                        .setActiveFilter(filter, null),
-                                    label: filter.toLocalizedString(context),
-                                    count: filter == ActiveFilter.unread
-                                        ? client.rooms
-                                              .where(
-                                                controller
-                                                    .getRoomFilterByActiveFilter(
-                                                      ActiveFilter.unread,
-                                                    ),
-                                              )
-                                              .length
-                                        : null,
+                                    selected: tag == controller.activeTag,
+                                    onSelected: () =>
+                                        controller.setActiveFilter(filter, tag),
+                                    label: tag.replaceFirst('u.', ''),
                                   ),
                                 ),
+                              )
+                          else
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3.0,
                               ),
-                            ),
-                        ...controller.roomTags.entries.map(
-                          (entry) => Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 3.0,
-                            ),
-                            child: Center(
-                              child: _ListFilterChip(
-                                selected: entry.key == controller.activeTag,
-                                onSelected: () => controller.setActiveFilter(
-                                  ActiveFilter.tag,
-                                  entry.key,
+                              child: Center(
+                                child: _ListFilterChip(
+                                  selected: filter == controller.activeFilter,
+                                  onSelected: () =>
+                                      controller.setActiveFilter(filter, null),
+                                  label: filter.toLocalizedString(context),
+                                  count: filter == ActiveFilter.unread
+                                      ? client.rooms
+                                            .where(
+                                              controller
+                                                  .getRoomFilterByActiveFilter(
+                                                    filter,
+                                                  ),
+                                            )
+                                            .length
+                                      : null,
                                 ),
-                                label: entry.key.replaceFirst('u.', ''),
                               ),
                             ),
-                          ),
-                        ),
                       ],
                     ),
                   ),
+                if (!controller.isSearchMode) const PwaInstallOffer(),
                 if (controller.isSearchMode)
                   SearchTitle(
                     title: L10n.of(context).chats,
@@ -188,12 +137,12 @@ class ChatListViewBody extends StatelessWidget {
                   ),
               ]),
             ),
-            if (client.prevBatch != null &&
-                rooms.isEmpty &&
-                !controller.isSearchMode)
-              const SliverFillRemaining(
+            if (client.prevBatch != null && rooms.isEmpty)
+              SliverFillRemaining(
                 hasScrollBody: false,
-                child: EmptyChatsPlaceholder(),
+                child: controller.isSearchMode
+                    ? Center(child: Text(L10n.of(context).nothingFound))
+                    : const EmptyChatsPlaceholder(),
               ),
             if (client.prevBatch == null)
               SliverList(
@@ -217,7 +166,7 @@ class ChatListViewBody extends StatelessWidget {
                       room,
                       space: space,
                       key: Key('chat_list_item_${room.id}'),
-                      filter: filter,
+                      isArchived: archivedIds.contains(room.id),
                       onTap: () => controller.onChatTap(room),
                       onLongPress: (context) =>
                           controller.chatContextAction(room, context, space),
@@ -251,13 +200,16 @@ class _ListFilterChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final compact = !FluffyThemes.isColumnMode(context);
     final count = this.count;
     return FilterChip(
       selected: selected,
       onSelected: (_) => onSelected(),
       showCheckmark: false,
-      visualDensity: VisualDensity.compact,
-      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: compact ? VisualDensity.standard : VisualDensity.compact,
+      materialTapTargetSize: compact
+          ? MaterialTapTargetSize.padded
+          : MaterialTapTargetSize.shrinkWrap,
       backgroundColor: Colors.transparent,
       selectedColor: theme.colorScheme.primaryContainer,
       shape: const StadiumBorder(),
@@ -287,81 +239,4 @@ class _ListFilterChip extends StatelessWidget {
       ),
     );
   }
-}
-
-class PublicRoomsHorizontalList extends StatelessWidget {
-  const PublicRoomsHorizontalList({super.key, required this.publicRooms});
-
-  final List<PublishedRoomsChunk>? publicRooms;
-
-  @override
-  Widget build(BuildContext context) {
-    final publicRooms = this.publicRooms;
-    return AnimatedContainer(
-      clipBehavior: Clip.hardEdge,
-      decoration: const BoxDecoration(),
-      height: publicRooms == null || publicRooms.isEmpty ? 0 : 106,
-      duration: FluffyThemes.animationDuration,
-      curve: FluffyThemes.animationCurve,
-      child: publicRooms == null
-          ? null
-          : ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: publicRooms.length,
-              itemBuilder: (context, i) => _SearchItem(
-                title:
-                    publicRooms[i].name ??
-                    publicRooms[i].canonicalAlias?.localpart ??
-                    L10n.of(context).group,
-                avatar: publicRooms[i].avatarUrl,
-                onPressed: () => showAdaptiveDialog(
-                  context: context,
-                  barrierDismissible: true,
-                  builder: (c) => PublicRoomDialog(
-                    roomAlias:
-                        publicRooms[i].canonicalAlias ?? publicRooms[i].roomId,
-                    chunk: publicRooms[i],
-                  ),
-                ),
-              ),
-            ),
-    );
-  }
-}
-
-class _SearchItem extends StatelessWidget {
-  final String title;
-  final Uri? avatar;
-  final void Function() onPressed;
-
-  const _SearchItem({
-    required this.title,
-    this.avatar,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) => InkWell(
-    onTap: onPressed,
-    child: SizedBox(
-      width: 84,
-      child: Column(
-        mainAxisSize: .min,
-        children: [
-          const SizedBox(height: 8),
-          Avatar(mxContent: avatar, name: title),
-          Padding(
-            padding: const EdgeInsets.all(8.0),
-            child: Text(
-              title,
-              maxLines: 2,
-              textAlign: TextAlign.center,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 12),
-            ),
-          ),
-        ],
-      ),
-    ),
-  );
 }

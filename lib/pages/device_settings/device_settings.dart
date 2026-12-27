@@ -35,23 +35,6 @@ class DevicesSettingsController extends State<DevicesSettings> {
 
   void reload() => setState(() => devices = null);
 
-  bool? chatBackupEnabled;
-
-  @override
-  void initState() {
-    _checkChatBackup();
-    super.initState();
-  }
-
-  Future<void> _checkChatBackup() async {
-    final client = Matrix.of(context).client;
-    final state = await client.getCryptoIdentityState();
-    if (!mounted) return;
-    setState(() {
-      chatBackupEnabled = state.initialized && !state.connected;
-    });
-  }
-
   Future<void> removeDevicesAction(List<Device> devices) async {
     final l10n = L10n.of(context);
     final matrix = Matrix.of(context);

@@ -604,6 +604,24 @@
         "type": "String",
         "placeholders": {}
     },
+    "mutedUsers": "Заглушённые пользователи",
+    "mutedUsersCount": "Уведомления отключены для {count} чел.",
+    "userToMute": "ID пользователя",
+    "senderMuteDescription": "Сообщения и приглашения останутся видны. Вы не будете получать уведомления от этих людей, в том числе при упоминании.",
+    "unmuteUser": "Включить уведомления",
+    "@mutedUsersCount": {
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "firstLoginWelcome": "Добро пожаловать в 5S Chat!",
+    "firstLoginNameHelp": "Укажите имя и фамилию, которые будут видеть ваши коллеги.",
+    "firstLoginNameLabel": "Имя и фамилия",
+    "firstLoginNameExample": "Иван Иванов",
+    "nameCheckFailed": "Не удалось загрузить профиль. Проверьте подключение и повторите попытку.",
+    "nameSaveFailed": "Не удалось сохранить имя. Попробуйте ещё раз.",
     "editDisplayname": "Отображаемое имя",
     "@editDisplayname": {
         "type": "String",
@@ -809,7 +827,7 @@
         "type": "String",
         "placeholders": {}
     },
-    "inviteText": "{username} пригласил(а) вас в 5S Chat.\n1. Перейдите на https://5systems.ru и установите приложение\n2. Зарегистрируйтесь или войдите\n3. Откройте ссылку-приглашение:\n{link}",
+    "inviteText": "{username} приглашает вас в 5S Chat. Откройте ссылку и войдите, чтобы начать общение.\n{link}",
     "@inviteText": {
         "type": "String",
         "placeholders": {
@@ -1280,6 +1298,7 @@
         "type": "String",
         "placeholders": {}
     },
+    "attachFile": "Прикрепить файл",
     "sendImage": "Отправить изображение",
     "@sendImage": {
         "type": "String",
@@ -1354,11 +1373,22 @@
         "type": "String",
         "placeholders": {}
     },
+    "statusAtWork": "На рабочем месте",
+    "statusLunch": "Обед",
+    "statusDayOff": "Выходной",
+    "statusVacation": "Отпуск",
+    "statusSickLeave": "Больничный",
+    "statusOther": "Другое (напишите)",
+    "statusCustomHint": "Напишите статус",
     "setStatus": "Задать статус",
     "@setStatus": {
         "type": "String",
         "placeholders": {}
     },
+    "updateRooms": "Обновить комнаты",
+    "updateRoomsSent": "Запрос отправлен. Сводка придёт в «Обмен файлами».",
+    "fileExchangeUnavailable": "Не удалось определить личный чат «Обмен файлами». Проверьте доступ к нему.",
+    "updateRoomsFailed": "Не удалось отправить запрос на обновление комнат. Попробуйте ещё раз.",
     "settings": "Настройки",
     "@settings": {
         "type": "String",
@@ -1977,12 +2007,12 @@
             }
         }
     },
-    "yourGlobalUserIdIs": "Ваш глобальный ID: ",
+    "yourGlobalUserIdIs": "Ваш ID: ",
     "commandHint_sendraw": "Отправить сырой json",
     "wrongRecoveryKey": "Похоже, это неверный ключ восстановления.",
     "groupName": "Название группы",
     "databaseMigrationTitle": "База данных оптимизируется",
-    "searchChatsRooms": "Поиск #чатов, @людей...",
+    "searchChatsRooms": "Поиск по чатам...",
     "databaseMigrationBody": "Пожалуйста, подождите. Это может занять некоторое время.",
     "publicSpaces": "Публичные пространства",
     "passwordIsWrong": "Вы ввели неверный пароль",

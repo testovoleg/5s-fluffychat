@@ -9,6 +9,7 @@ import 'package:fluffychat/pages/intro/flows/restore_backup_flow.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
 import 'package:fluffychat/widgets/layouts/login_scaffold.dart';
 import 'package:fluffychat/widgets/matrix.dart';
+import 'package:fluffychat/widgets/pwa_install_offer.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:url_launcher/url_launcher_string.dart';
@@ -149,6 +150,7 @@ class IntroPage extends StatelessWidget {
                               textAlign: TextAlign.center,
                             ),
                           ),
+                          if (!addMultiAccount) const PwaInstallOffer(),
                           const Spacer(),
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 32),

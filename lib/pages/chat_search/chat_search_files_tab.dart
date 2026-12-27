@@ -34,7 +34,7 @@ class ChatSearchFilesTab extends StatelessWidget {
     return SelectionArea(
       child: ListView.builder(
         padding: const EdgeInsets.all(8.0),
-        itemCount: events.length + 1,
+        itemCount: events.length + (endReached && events.isNotEmpty ? 0 : 1),
         itemBuilder: (context, i) {
           if (i == events.length) {
             return SearchFooter(

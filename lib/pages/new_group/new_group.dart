@@ -33,8 +33,7 @@ class NewGroup extends StatefulWidget {
 class NewGroupController extends State<NewGroup> {
   TextEditingController nameController = TextEditingController();
 
-  bool publicGroup = false;
-  bool groupCanBeFound = false;
+  bool publicSpace = false;
 
   Uint8List? avatar;
 
@@ -44,18 +43,9 @@ class NewGroupController extends State<NewGroup> {
 
   bool loading = false;
 
-  CreateGroupType get createGroupType =>
-      _createGroupType ?? widget.createGroupType;
+  bool get isSpace => widget.createGroupType == CreateGroupType.space;
 
-  CreateGroupType? _createGroupType;
-
-  void setCreateGroupType(Set<CreateGroupType> b) =>
-      setState(() => _createGroupType = b.single);
-
-  void setPublicGroup(bool b) =>
-      setState(() => publicGroup = groupCanBeFound = b);
-
-  void setGroupCanBeFound(bool b) => setState(() => groupCanBeFound = b);
+  void setPublicSpace(bool value) => setState(() => publicSpace = value);
 
   Future<void> selectPhoto() async {
     final photo = await selectFiles(
@@ -76,12 +66,8 @@ class NewGroupController extends State<NewGroup> {
     final client = Matrix.of(context).client;
 
     final roomId = await client.createGroupChat(
-      visibility: groupCanBeFound
-          ? sdk.Visibility.public
-          : sdk.Visibility.private,
-      preset: publicGroup
-          ? sdk.CreateRoomPreset.publicChat
-          : sdk.CreateRoomPreset.privateChat,
+      visibility: sdk.Visibility.private,
+      preset: sdk.CreateRoomPreset.privateChat,
       groupName: nameController.text.isNotEmpty ? nameController.text : null,
       // Сервер запрещает шифрование (m.room.encryption: 999)
       enableEncryption: false,
@@ -102,12 +88,12 @@ class NewGroupController extends State<NewGroup> {
   Future<void> _createSpace() async {
     if (!mounted) return;
     final spaceId = await Matrix.of(context).client.createRoom(
-      preset: publicGroup
+      preset: publicSpace
           ? sdk.CreateRoomPreset.publicChat
           : sdk.CreateRoomPreset.privateChat,
       creationContent: {'type': RoomCreationTypes.mSpace},
-      visibility: publicGroup ? sdk.Visibility.public : null,
-      roomAliasName: publicGroup
+      visibility: publicSpace ? sdk.Visibility.public : null,
+      roomAliasName: publicSpace
           ? nameController.text.trim().toLowerCase().replaceAll(' ', '_')
           : null,
       name: nameController.text.trim(),
@@ -160,8 +146,7 @@ class NewGroupController extends State<NewGroup> {
     final client = Matrix.of(context).client;
 
     try {
-      if (nameController.text.trim().isEmpty &&
-          createGroupType == CreateGroupType.space) {
+      if (nameController.text.trim().isEmpty && isSpace) {
         setState(() => error = L10n.of(context).pleaseFillOut);
         return;
       }
@@ -184,8 +169,7 @@ class NewGroupController extends State<NewGroup> {
         }
         await space.postLoad();
         if (!mounted) return;
-        if (createGroupType == CreateGroupType.space &&
-            !space.canChangeStateEvent(EventTypes.SpaceChild)) {
+        if (isSpace && !space.canChangeStateEvent(EventTypes.SpaceChild)) {
           setState(() {
             error = L10n.of(context).noPermissionToAddToSpace(
               space.getLocalizedDisplayname(MatrixLocals(L10n.of(context))),
@@ -201,7 +185,7 @@ class NewGroupController extends State<NewGroup> {
 
       if (!mounted) return;
 
-      switch (createGroupType) {
+      switch (widget.createGroupType) {
         case CreateGroupType.group:
           await _createGroup();
         case CreateGroupType.space:
@@ -218,12 +202,12 @@ class NewGroupController extends State<NewGroup> {
 
   @override
   void initState() {
-    final spaceId = widget.spaceId;
-    if (spaceId != null) {
-      final space = Matrix.of(context).client.getRoomById(spaceId);
-      publicGroup = space?.joinRules == JoinRules.public;
-    }
     super.initState();
+    final spaceId = widget.spaceId;
+    if (isSpace && spaceId != null) {
+      final space = Matrix.of(context).client.getRoomById(spaceId);
+      publicSpace = space?.joinRules == JoinRules.public;
+    }
   }
 
   @override

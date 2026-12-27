@@ -11,6 +11,7 @@ import 'package:fluffychat/config/app_config.dart';
 import 'package:fluffychat/utils/client_manager.dart';
 import 'package:fluffychat/utils/notification_background_handler.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
+import 'package:fluffychat/utils/sign_in_flows/calc_redirect_url.dart';
 import 'package:fluffychat/utils/start_push_foreground_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -46,9 +47,8 @@ void main(List<String> args) async {
   // Sanitize hash for OIDC:
   if (kIsWeb) {
     final hash = web.window.location.hash;
-    if (hash.isNotEmpty && !hash.startsWith('/')) {
-      web.window.location.hash = hash.replaceFirst('#', '#?');
-    }
+    final normalized = normalizeOidcHash(hash);
+    if (normalized != hash) web.window.location.hash = normalized;
   }
 
   // Our background push shared isolate accesses flutter-internal things very early in the startup proccess

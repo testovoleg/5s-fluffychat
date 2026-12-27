@@ -3,8 +3,6 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import 'package:fluffychat/config/app_config.dart';
-import 'package:fluffychat/config/setting_keys.dart';
 import 'package:fluffychat/config/themes.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/utils/beautify_string_extension.dart';
@@ -12,7 +10,6 @@ import 'package:fluffychat/utils/platform_infos.dart';
 import 'package:fluffychat/widgets/app_lock.dart';
 import 'package:fluffychat/widgets/layouts/max_width_body.dart';
 import 'package:fluffychat/widgets/matrix.dart';
-import 'package:fluffychat/widgets/settings_switch_list_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:local_auth/local_auth.dart';
@@ -58,40 +55,7 @@ class SettingsSecurityView extends StatelessWidget {
               }
               return Column(
                 children: [
-                  ListTile(
-                    title: Text(
-                      L10n.of(context).privacy,
-                      style: TextStyle(
-                        color: theme.colorScheme.secondary,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  SettingsSwitchListTile.adaptive(
-                    title: L10n.of(context).sendTypingNotifications,
-                    subtitle: L10n.of(
-                      context,
-                    ).sendTypingNotificationsDescription,
-                    setting: AppSettings.sendTypingNotifications,
-                  ),
-                  SettingsSwitchListTile.adaptive(
-                    title: L10n.of(context).sendReadReceipts,
-                    subtitle: L10n.of(context).sendReadReceiptsDescription,
-                    setting: AppSettings.sendPublicReadReceipts,
-                  ),
-                  ListTile(
-                    trailing: const Icon(Icons.chevron_right_outlined),
-                    title: Text(L10n.of(context).blockedUsers),
-                    subtitle: Text(
-                      L10n.of(context).thereAreCountUsersBlocked(
-                        Matrix.of(context).client.ignoredUsers.length,
-                      ),
-                    ),
-                    onTap: () =>
-                        context.go('/rooms/settings/security/ignorelist'),
-                  ),
                   if (PlatformInfos.supportsAppLock) ...[
-                    Divider(color: theme.dividerColor),
                     ListTile(
                       title: Text(
                         L10n.of(context).appLock,
@@ -129,44 +93,8 @@ class SettingsSecurityView extends StatelessWidget {
                     ],
                   ],
 
-                  Divider(color: theme.dividerColor),
-                  ListTile(
-                    title: Text(
-                      L10n.of(context).shareKeysWith,
-                      style: TextStyle(
-                        color: theme.colorScheme.secondary,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    subtitle: Text(L10n.of(context).shareKeysWithDescription),
-                  ),
-                  ListTile(
-                    title: Material(
-                      borderRadius: BorderRadius.circular(
-                        AppConfig.borderRadius / 2,
-                      ),
-                      color: theme.colorScheme.onInverseSurface,
-                      child: DropdownButton<ShareKeysWith>(
-                        isExpanded: true,
-                        padding: const EdgeInsets.symmetric(horizontal: 8.0),
-                        borderRadius: BorderRadius.circular(
-                          AppConfig.borderRadius / 2,
-                        ),
-                        underline: const SizedBox.shrink(),
-                        value: Matrix.of(context).client.shareKeysWith,
-                        items: ShareKeysWith.values
-                            .map(
-                              (share) => DropdownMenuItem(
-                                value: share,
-                                child: Text(share.localized(L10n.of(context))),
-                              ),
-                            )
-                            .toList(),
-                        onChanged: controller.changeShareKeysWith,
-                      ),
-                    ),
-                  ),
-                  Divider(color: theme.dividerColor),
+                  if (PlatformInfos.supportsAppLock)
+                    Divider(color: theme.dividerColor),
                   ListTile(
                     title: Text(
                       L10n.of(context).account,
@@ -175,6 +103,17 @@ class SettingsSecurityView extends StatelessWidget {
                         fontWeight: FontWeight.bold,
                       ),
                     ),
+                  ),
+                  ListTile(
+                    leading: const Icon(Icons.dns_outlined),
+                    title: Text(
+                      L10n.of(
+                        context,
+                      ).aboutHomeserver(client.userID?.domain ?? 'homeserver'),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_outlined),
+                    onTap: () =>
+                        context.go('/rooms/settings/security/homeserver'),
                   ),
                   if (publicMasterKey != null)
                     ListTile(
@@ -204,15 +143,6 @@ class SettingsSecurityView extends StatelessWidget {
                     ),
                   Divider(color: theme.dividerColor),
                   ListTile(
-                    iconColor: Colors.orange,
-                    leading: const Icon(Icons.delete_sweep_outlined),
-                    title: Text(
-                      L10n.of(context).dehydrate,
-                      style: const TextStyle(color: Colors.orange),
-                    ),
-                    onTap: controller.dehydrateAction,
-                  ),
-                  ListTile(
                     iconColor: Colors.red,
                     leading: const Icon(Icons.delete_outlined),
                     title: Text(
@@ -228,20 +158,5 @@ class SettingsSecurityView extends StatelessWidget {
         ),
       ),
     );
-  }
-}
-
-extension on ShareKeysWith {
-  String localized(L10n l10n) {
-    switch (this) {
-      case ShareKeysWith.all:
-        return l10n.allDevices;
-      case ShareKeysWith.crossVerifiedIfEnabled:
-        return l10n.crossVerifiedDevicesIfEnabled;
-      case ShareKeysWith.crossVerified:
-        return l10n.crossVerifiedDevices;
-      case ShareKeysWith.directlyVerifiedOnly:
-        return l10n.verifiedDevicesOnly;
-    }
   }
 }

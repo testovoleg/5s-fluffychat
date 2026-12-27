@@ -6,7 +6,6 @@
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/chat_encryption_settings/chat_encryption_settings_view.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/show_ok_cancel_alert_dialog.dart';
-import 'package:fluffychat/widgets/future_loading_dialog.dart';
 import 'package:fluffychat/widgets/matrix.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -44,47 +43,6 @@ class ChatEncryptionSettingsController extends State<ChatEncryptionSettings> {
         uncollapsedUserId = userId;
       }
     });
-  }
-
-  Future<void> enableEncryption(_) async {
-    final l10n = L10n.of(context);
-    if (room.encrypted) {
-      showOkAlertDialog(
-        context: context,
-        title: l10n.sorryThatsNotPossible,
-        message: l10n.disableEncryptionWarning,
-      );
-      return;
-    }
-    if (room.joinRules == JoinRules.public) {
-      showOkAlertDialog(
-        context: context,
-        title: l10n.sorryThatsNotPossible,
-        message: l10n.noEncryptionForPublicRooms,
-      );
-      return;
-    }
-    if (!room.canChangeStateEvent(EventTypes.Encryption)) {
-      showOkAlertDialog(
-        context: context,
-        title: l10n.sorryThatsNotPossible,
-        message: l10n.noPermission,
-      );
-      return;
-    }
-    final consent = await showOkCancelAlertDialog(
-      context: context,
-      title: l10n.areYouSure,
-      message: l10n.enableEncryptionWarning,
-      okLabel: l10n.yes,
-      cancelLabel: l10n.cancel,
-    );
-    if (consent != OkCancelResult.ok) return;
-    if (!mounted) return;
-    await showFutureLoadingDialog(
-      context: context,
-      future: () => room.enableEncryption(),
-    );
   }
 
   Future<void> startVerification() async {

@@ -6,12 +6,13 @@
 import 'package:fluffychat/config/themes.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/utils/chat_api_room_space.dart';
+import 'package:fluffychat/utils/chat_invite.dart';
 import 'package:fluffychat/utils/date_time_extension.dart';
 import 'package:fluffychat/utils/fluffy_share.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/adaptive_dialog_action.dart';
-import 'package:fluffychat/widgets/adaptive_dialogs/show_text_input_dialog.dart';
 import 'package:fluffychat/widgets/avatar.dart';
 import 'package:fluffychat/widgets/presence_builder.dart';
+import 'package:fluffychat/widgets/profile_status_dot.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_linkify/flutter_linkify.dart';
@@ -70,7 +71,7 @@ class UserDialog extends StatelessWidget {
         client: Matrix.of(context).client,
         builder: (context, presence) {
           if (presence == null) return const SizedBox.shrink();
-          final statusMsg = presence.statusMsg;
+          final statusMsg = presence.statusMsg?.trim() ?? '';
           final lastActiveTimestamp = presence.lastActiveTimestamp;
           final presenceText = presence.currentlyActive == true
               ? L10n.of(context).currentlyActive
@@ -178,70 +179,22 @@ class UserDialog extends StatelessWidget {
                 ],
               ),
 
-              if (statusMsg != null)
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: 200),
-                  child: Scrollbar(
-                    thumbVisibility: true,
-                    trackVisibility: true,
-                    child: SingleChildScrollView(
-                      child: SelectableLinkify(
-                        text: statusMsg,
-                        textScaleFactor: MediaQuery.textScalerOf(
-                          context,
-                        ).scale(1),
-                        textAlign: TextAlign.start,
-                        options: const LinkifyOptions(humanize: false),
-                        linkStyle: TextStyle(
-                          color: theme.colorScheme.primary,
-                          decoration: TextDecoration.underline,
-                          decorationColor: theme.colorScheme.primary,
-                        ),
-                        onOpen: (url) =>
-                            UrlLauncher(context, url.url).launchUrl(),
-                      ),
-                    ),
-                  ),
-                ),
+              if (statusMsg.isNotEmpty) UserDialogStatus(status: statusMsg),
               Row(
                 mainAxisAlignment: .spaceBetween,
                 spacing: 4,
                 children: [
                   AdaptiveIconTextButton(
-                    label: L10n.of(context).block,
-                    icon: Icons.block_outlined,
+                    label: L10n.of(context).mute,
+                    icon: Icons.notifications_off_outlined,
                     onTap: client.userID == profile.userId
                         ? null
                         : () {
                             final router = GoRouter.of(context);
                             Navigator.of(context).pop();
                             router.go(
-                              '/rooms/settings/security/ignorelist',
+                              '/rooms/settings/notifications/muted-users',
                               extra: profile.userId,
-                            );
-                          },
-                  ),
-                  AdaptiveIconTextButton(
-                    label: L10n.of(context).report,
-                    icon: Icons.gavel_outlined,
-                    onTap: client.userID == profile.userId
-                        ? null
-                        : () async {
-                            Navigator.of(context).pop();
-                            final reason = await showTextInputDialog(
-                              context: context,
-                              title: L10n.of(context).whyDoYouWantToReportThis,
-                              okLabel: L10n.of(context).report,
-                              cancelLabel: L10n.of(context).cancel,
-                              hintText: L10n.of(context).reason,
-                            );
-                            if (reason == null || reason.isEmpty) return;
-                            if (!context.mounted) return;
-                            await showFutureLoadingDialog(
-                              context: context,
-                              future: () => Matrix.of(
-                                context,
-                              ).client.reportUser(profile.userId, reason),
                             );
                           },
                   ),
@@ -249,7 +202,7 @@ class UserDialog extends StatelessWidget {
                     label: L10n.of(context).share,
                     icon: Icons.adaptive.share,
                     onTap: () => FluffyShare.share(
-                      'https://matrix.to/#/${profile.userId}',
+                      ChatInvite.url(profile.userId),
                       context,
                     ),
                   ),
@@ -326,6 +279,51 @@ class UserDialog extends StatelessWidget {
           );
         },
       ),
+    );
+  }
+}
+
+class UserDialogStatus extends StatelessWidget {
+  final String status;
+
+  const UserDialogStatus({super.key, required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        SizedBox(
+          height: MediaQuery.textScalerOf(context).scale(20),
+          child: ProfileStatusDot(status: status),
+        ),
+        Expanded(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: 200),
+            child: Scrollbar(
+              thumbVisibility: true,
+              trackVisibility: true,
+              child: SingleChildScrollView(
+                primary: true,
+                child: SelectableLinkify(
+                  text: status,
+                  textScaleFactor: MediaQuery.textScalerOf(context).scale(1),
+                  textAlign: TextAlign.start,
+                  options: const LinkifyOptions(humanize: false),
+                  linkStyle: TextStyle(
+                    color: theme.colorScheme.primary,
+                    decoration: TextDecoration.underline,
+                    decorationColor: theme.colorScheme.primary,
+                  ),
+                  onOpen: (url) => UrlLauncher(context, url.url).launchUrl(),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -78,43 +78,6 @@ class ChatPermissionsSettingsView extends StatelessWidget {
                     Divider(color: theme.dividerColor),
                     ListTile(
                       title: Text(
-                        L10n.of(context).notifications,
-                        style: TextStyle(
-                          color: theme.colorScheme.primary,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                    Builder(
-                      builder: (context) {
-                        const key = 'rooms';
-                        final value =
-                            powerLevelsContent.containsKey('notifications')
-                            ? powerLevelsContent
-                                      .tryGetMap<String, Object?>(
-                                        'notifications',
-                                      )
-                                      ?.tryGet<int>('rooms') ??
-                                  0
-                            : 0;
-                        return PermissionsListTile(
-                          permissionKey: key,
-                          permission: value,
-                          category: 'notifications',
-                          canEdit: room.canChangePowerLevel,
-                          onChanged: (level) => controller.editPowerLevel(
-                            context,
-                            key,
-                            value,
-                            newLevel: level,
-                            category: 'notifications',
-                          ),
-                        );
-                      },
-                    ),
-                    Divider(color: theme.dividerColor),
-                    ListTile(
-                      title: Text(
                         L10n.of(context).configureChat,
                         style: TextStyle(
                           color: theme.colorScheme.primary,

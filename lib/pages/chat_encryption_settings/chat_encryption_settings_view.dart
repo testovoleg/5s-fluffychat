@@ -45,13 +45,6 @@ class ChatEncryptionSettingsView extends StatelessWidget {
           child: Column(
             mainAxisSize: .min,
             children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.symmetric(horizontal: 16),
-                title: Text(L10n.of(context).encryptThisChat),
-                value: room.encrypted,
-                onChanged: controller.enableEncryption,
-              ),
-              Divider(color: theme.dividerColor, height: 1),
               if (room.isDirectChat && room.encrypted) ...[
                 const SizedBox(height: 16),
                 ListTile(

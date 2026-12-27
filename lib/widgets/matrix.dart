@@ -62,19 +62,18 @@ class Matrix extends StatefulWidget {
 }
 
 class MatrixState extends State<Matrix> {
-  int _activeClient = -1;
+  Client? _activeClient;
+  final _activeClientChanges = StreamController<void>.broadcast();
+  Stream<void> get activeClientChanges => _activeClientChanges.stream;
   String? activeBundle;
 
   SharedPreferences get store => widget.store;
 
   BackgroundPush? backgroundPush;
 
-  Client get client {
-    if (_activeClient < 0 || _activeClient >= widget.clients.length) {
-      return currentBundle!.first!;
-    }
-    return widget.clients[_activeClient];
-  }
+  Client? get clientOrNull => _activeClient ?? currentBundle?.firstOrNull;
+
+  Client get client => clientOrNull!;
 
   VoipPlugin? voipPlugin;
 
@@ -84,14 +83,15 @@ class MatrixState extends State<Matrix> {
       widget.clients.indexWhere((client) => client.userID == matrixId);
 
   void setActiveClient(Client? cl) {
-    final i = widget.clients.indexWhere((c) => c == cl);
-    if (i != -1) {
-      _activeClient = i;
-      // TODO: Multi-client VoiP support
-      createVoipPlugin();
-    } else {
-      Logs().w('Tried to set an unknown client ${cl!.userID} as active');
+    if (cl == null || !widget.clients.contains(cl)) {
+      Logs().w('Tried to set an unknown client ${cl?.userID} as active');
+      return;
     }
+    if (_activeClient == cl) return;
+    _activeClient = cl;
+    _activeClientChanges.add(null);
+    // TODO: Multi-client VoiP support
+    createVoipPlugin();
   }
 
   List<Client?>? get currentBundle {
@@ -259,6 +259,8 @@ class MatrixState extends State<Matrix> {
 
           _cancelSubs(c.clientName);
           widget.clients.remove(c);
+          if (_activeClient == c) _activeClient = null;
+          if (loggedInWithMultipleClients) _activeClientChanges.add(null);
           ClientManager.removeClientNameFromStore(c.clientName, store);
           InitWithRestoreExtension.deleteSessionBackup(name);
 
@@ -402,6 +404,7 @@ class MatrixState extends State<Matrix> {
     onNotification.clear();
     onUiaRequest.clear();
 
+    _activeClientChanges.close();
     voiceMessageEventId.dispose();
 
     super.dispose();

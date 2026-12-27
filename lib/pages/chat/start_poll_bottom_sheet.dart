@@ -6,6 +6,7 @@
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/chat/trust_user_key_dialog.dart';
 import 'package:fluffychat/utils/localized_exception_extension.dart';
+import 'package:fluffychat/utils/room_polls.dart';
 import 'package:flutter/material.dart';
 import 'package:matrix/matrix.dart';
 
@@ -34,7 +35,7 @@ class _StartPollBottomSheetState extends State<StartPollBottomSheet> {
 
   Future<void> _createPoll() async {
     final proceed = await showTrustUserInRoomDialog(context, widget.room);
-    if (!proceed || !mounted) return;
+    if (!proceed || !mounted || !widget.room.canStartPoll) return;
     try {
       var id = 0;
       _txid ??= widget.room.client.generateUniqueTransactionId();

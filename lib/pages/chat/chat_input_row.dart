@@ -10,6 +10,7 @@ import 'package:fluffychat/pages/chat/recording_input_row.dart';
 import 'package:fluffychat/pages/chat/recording_view_model.dart';
 import 'package:fluffychat/utils/other_party_can_receive.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
+import 'package:fluffychat/utils/room_polls.dart';
 import 'package:fluffychat/widgets/avatar.dart';
 import 'package:fluffychat/widgets/hover_builder.dart';
 import 'package:fluffychat/widgets/matrix.dart';
@@ -30,6 +31,7 @@ class ChatInputRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final canStartPoll = controller.room.canStartPoll;
     final textMessageOnly =
         controller.sendController.text.isNotEmpty ||
         controller.replyEvent != null ||
@@ -136,125 +138,73 @@ class ChatInputRow extends StatelessWidget {
                   AnimatedContainer(
                     duration: FluffyThemes.animationDuration,
                     curve: FluffyThemes.animationCurve,
-                    width: textMessageOnly ? 0 : 48,
+                    width:
+                        controller.replyEvent != null ||
+                            controller.editEvent != null
+                        ? 0
+                        : 48,
                     height: height,
                     alignment: Alignment.center,
                     decoration: const BoxDecoration(),
                     clipBehavior: Clip.hardEdge,
-                    child: PopupMenuButton<AddPopupMenuActions>(
-                      useRootNavigator: true,
-                      icon: const Icon(Icons.add_circle_outline),
-                      iconColor: theme.colorScheme.onPrimaryContainer,
-                      onSelected: controller.onAddPopupMenuButtonSelected,
-                      itemBuilder: (BuildContext context) => [
-                        if (PlatformInfos.isMobile)
-                          PopupMenuItem(
-                            value: AddPopupMenuActions.location,
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor:
-                                    theme.colorScheme.onPrimaryContainer,
-                                foregroundColor:
-                                    theme.colorScheme.primaryContainer,
-                                child: const Icon(Icons.gps_fixed_outlined),
-                              ),
-                              title: Text(L10n.of(context).shareLocation),
-                              contentPadding: const EdgeInsets.all(0),
-                            ),
-                          ),
-                        PopupMenuItem(
-                          value: AddPopupMenuActions.poll,
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor:
-                                  theme.colorScheme.onPrimaryContainer,
-                              foregroundColor:
-                                  theme.colorScheme.primaryContainer,
-                              child: const Icon(Icons.poll_outlined),
-                            ),
-                            title: Text(L10n.of(context).startPoll),
-                            contentPadding: const EdgeInsets.all(0),
-                          ),
-                        ),
-                        PopupMenuDivider(),
-                        if (PlatformInfos.isMobile) ...[
-                          PopupMenuItem(
-                            value: AddPopupMenuActions.videoCamera,
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor:
-                                    theme.colorScheme.onPrimaryContainer,
-                                foregroundColor:
-                                    theme.colorScheme.primaryContainer,
-                                child: const Icon(Icons.videocam_outlined),
-                              ),
-                              title: Text(L10n.of(context).recordAVideo),
-                              contentPadding: const EdgeInsets.all(0),
-                            ),
-                          ),
-                          PopupMenuItem(
-                            value: AddPopupMenuActions.photoCamera,
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor:
-                                    theme.colorScheme.onPrimaryContainer,
-                                foregroundColor:
-                                    theme.colorScheme.primaryContainer,
-                                child: const Icon(Icons.camera_alt_outlined),
-                              ),
-                              title: Text(L10n.of(context).takeAPhoto),
-                              contentPadding: const EdgeInsets.all(0),
-                            ),
-                          ),
-                          PopupMenuDivider(),
-                        ],
-                        PopupMenuItem(
-                          value: AddPopupMenuActions.image,
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor:
-                                  theme.colorScheme.onPrimaryContainer,
-                              foregroundColor:
-                                  theme.colorScheme.primaryContainer,
-                              child: const Icon(Icons.photo_outlined),
-                            ),
-                            title: Text(L10n.of(context).sendImage),
-                            contentPadding: const EdgeInsets.all(0),
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: AddPopupMenuActions.video,
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor:
-                                  theme.colorScheme.onPrimaryContainer,
-                              foregroundColor:
-                                  theme.colorScheme.primaryContainer,
-                              child: const Icon(
-                                Icons.video_camera_back_outlined,
-                              ),
-                            ),
-                            title: Text(L10n.of(context).sendVideo),
-                            contentPadding: const EdgeInsets.all(0),
-                          ),
-                        ),
-                        PopupMenuItem(
-                          value: AddPopupMenuActions.file,
-                          child: ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor:
-                                  theme.colorScheme.onPrimaryContainer,
-                              foregroundColor:
-                                  theme.colorScheme.primaryContainer,
-                              child: const Icon(Icons.attachment_outlined),
-                            ),
-                            title: Text(L10n.of(context).sendFile),
-                            contentPadding: const EdgeInsets.all(0),
-                          ),
-                        ),
-                      ],
+                    child: IconButton(
+                      tooltip: L10n.of(context).attachFile,
+                      icon: const Icon(Icons.attach_file),
+                      color: theme.colorScheme.onPrimaryContainer,
+                      onPressed: controller.sendFileAction,
                     ),
                   ),
+                  if (!textMessageOnly && PlatformInfos.isMobile)
+                    SizedBox(
+                      height: height,
+                      child: PopupMenuButton<VoidCallback>(
+                        useRootNavigator: true,
+                        icon: const Icon(Icons.add_circle_outline),
+                        iconColor: theme.colorScheme.onPrimaryContainer,
+                        onSelected: (action) => action(),
+                        itemBuilder: (context) => [
+                          PopupMenuItem(
+                            value: controller.sendLocationAction,
+                            child: ListTile(
+                              leading: const Icon(Icons.gps_fixed_outlined),
+                              title: Text(L10n.of(context).shareLocation),
+                            ),
+                          ),
+                          if (canStartPoll)
+                            PopupMenuItem(
+                              value: controller.startPollAction,
+                              child: ListTile(
+                                leading: const Icon(Icons.poll_outlined),
+                                title: Text(L10n.of(context).startPoll),
+                              ),
+                            ),
+                          PopupMenuItem(
+                            value: controller.openVideoCameraAction,
+                            child: ListTile(
+                              leading: const Icon(Icons.videocam_outlined),
+                              title: Text(L10n.of(context).recordAVideo),
+                            ),
+                          ),
+                          PopupMenuItem(
+                            value: controller.openCameraAction,
+                            child: ListTile(
+                              leading: const Icon(Icons.camera_alt_outlined),
+                              title: Text(L10n.of(context).takeAPhoto),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else if (!textMessageOnly && canStartPoll)
+                    SizedBox(
+                      height: height,
+                      child: IconButton(
+                        tooltip: L10n.of(context).startPoll,
+                        icon: const Icon(Icons.poll_outlined),
+                        color: theme.colorScheme.onPrimaryContainer,
+                        onPressed: controller.startPollAction,
+                      ),
+                    ),
                   if (Matrix.of(context).isMultiAccount &&
                       Matrix.of(context).hasComplexBundles &&
                       Matrix.of(context).currentBundle!.length > 1)
@@ -269,6 +219,7 @@ class ChatInputRow extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(vertical: 2.0),
                       child: InputBar(
                         room: controller.room,
+                        mentions: controller.mentions,
                         minLines: 1,
                         maxLines: 8,
                         autofocus: !PlatformInfos.isMobile,

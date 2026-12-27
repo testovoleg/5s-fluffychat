@@ -1,7 +1,7 @@
 {
     "name": "5S Chat",
     "short_name": "5S Chat",
-    "description": "Chat with your friends on Matrix.",
+    "description": "Общайтесь с коллегами и клиентами, обменивайтесь файлами и обсуждайте задачи в 5S Chat.",
     "lang": "ru",
     "dir": "ltr",
     "start_url": "./",
@@ -28,17 +28,17 @@
     "screenshots": [
         {
             "src": "screenshots/narrow.png",
-            "sizes": "1080x1920",
+            "sizes": "786x1538",
             "type": "image/png",
             "form_factor": "narrow",
-            "label": "Chat list"
+            "label": "Список чатов"
         },
         {
             "src": "screenshots/wide.png",
-            "sizes": "1280x720",
+            "sizes": "1800x1125",
             "type": "image/png",
             "form_factor": "wide",
-            "label": "5S Chat on desktop"
+            "label": "Общий чат на компьютере"
         }
     ]
 }

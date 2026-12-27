@@ -7,6 +7,7 @@ import 'package:fluffychat/config/app_config.dart';
 import 'package:fluffychat/config/setting_keys.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/chat_list/unread_bubble.dart';
+import 'package:fluffychat/utils/five_s_room.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_locals.dart';
 import 'package:fluffychat/utils/room_status_extension.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/show_ok_cancel_alert_dialog.dart';
@@ -27,7 +28,7 @@ class ChatListItem extends StatelessWidget {
   final void Function(BuildContext context)? onLongPress;
   final void Function()? onForget;
   final void Function() onTap;
-  final String? filter;
+  final bool isArchived;
 
   const ChatListItem(
     this.room, {
@@ -35,7 +36,7 @@ class ChatListItem extends StatelessWidget {
     required this.onTap,
     this.onLongPress,
     this.onForget,
-    this.filter,
+    this.isArchived = false,
     this.space,
     super.key,
   });
@@ -58,10 +59,6 @@ class ChatListItem extends StatelessWidget {
     final displayname = room.getLocalizedDisplayname(
       MatrixLocals(L10n.of(context)),
     );
-    final filter = this.filter;
-    if (filter != null && !displayname.toLowerCase().contains(filter)) {
-      return const SizedBox.shrink();
-    }
 
     final needLastEventSender =
         lastEvent != null &&
@@ -211,21 +208,19 @@ class ChatListItem extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (isArchived)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Badge(
+                        backgroundColor: theme.colorScheme.secondaryContainer,
+                        textColor: theme.colorScheme.onSecondaryContainer,
+                        label: Text(L10n.of(context).archive),
+                      ),
+                    ),
                   if (isMuted)
                     const Padding(
                       padding: EdgeInsets.only(left: 4.0),
                       child: Icon(Icons.notifications_off_outlined, size: 16),
-                    ),
-                  if (room.isLowPriority)
-                    Padding(
-                      padding: EdgeInsets.only(
-                        right: hasNotifications ? 4.0 : 0.0,
-                      ),
-                      child: Icon(
-                        Icons.low_priority,
-                        size: 16,
-                        color: theme.colorScheme.primary,
-                      ),
                     ),
                   if (room.isFavourite)
                     Padding(
@@ -327,15 +322,7 @@ class ChatListItem extends StatelessWidget {
                       ),
                       child: room.isSpace && room.membership == Membership.join
                           ? Text(
-                              L10n.of(context).countChats(
-                                room.spaceChildren.where((child) {
-                                  final childRoom = room.client.getRoomById(
-                                    child.roomId ?? '',
-                                  );
-                                  return childRoom != null &&
-                                      childRoom.membership == Membership.join;
-                                }).length,
-                              ),
+                              L10n.of(context).countChats(room.joinedChatCount),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             )
@@ -347,6 +334,12 @@ class ChatListItem extends StatelessWidget {
                               ),
                               maxLines: 1,
                               softWrap: false,
+                            )
+                          : lastEvent?.isRoomUpdateCommand == true
+                          ? Text(
+                              L10n.of(context).updateRoomsSent,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             )
                           : FutureBuilder(
                               key: ValueKey(

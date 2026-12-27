@@ -48,7 +48,8 @@ class ChatSearchImagesTab extends StatelessWidget {
     const padding = 8.0;
 
     return ListView.builder(
-      itemCount: eventsByMonth.length + 1,
+      itemCount:
+          eventsByMonth.length + (endReached && events.isNotEmpty ? 0 : 1),
       itemBuilder: (context, i) {
         if (i == eventsByMonth.length) {
           return SearchFooter(

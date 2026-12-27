@@ -152,6 +152,7 @@ class _SpacesRailBodyState extends State<_SpacesRailBody> {
       width: railWidth,
       child: Column(
         children: [
+          if (!FluffyThemes.isColumnMode(context)) const SizedBox(height: 6),
           NaviRailItem(
             isSelected: isChatsSelected,
             onTap: widget.onGoToChats,

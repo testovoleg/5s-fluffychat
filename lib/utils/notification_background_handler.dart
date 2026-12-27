@@ -10,6 +10,7 @@ import 'dart:ui';
 import 'package:collection/collection.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/utils/client_manager.dart';
+import 'package:fluffychat/utils/personal_mentions.dart';
 import 'package:fluffychat/utils/push_helper.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_vodozemac/flutter_vodozemac.dart' as vod;
@@ -191,7 +192,7 @@ Future<void> notificationTap(
           }
 
           await room.sendTextEvent(
-            input,
+            escapeRoomMention(input),
             parseCommands: false,
             displayPendingEvent: false,
           );

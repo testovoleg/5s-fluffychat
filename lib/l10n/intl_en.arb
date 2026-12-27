@@ -766,6 +766,24 @@
         "placeholders": {}
     },
     "chatPermissions": "Chat permissions",
+    "mutedUsers": "Muted users",
+    "mutedUsersCount": "Muted users: {count}",
+    "userToMute": "User ID",
+    "senderMuteDescription": "Messages and invitations stay visible. You won’t receive notifications from these people, even when they mention you.",
+    "unmuteUser": "Enable notifications",
+    "@mutedUsersCount": {
+        "placeholders": {
+            "count": {
+                "type": "int"
+            }
+        }
+    },
+    "firstLoginWelcome": "Welcome to 5S Chat!",
+    "firstLoginNameHelp": "Enter your first and last name as you want your colleagues to see it.",
+    "firstLoginNameLabel": "First and last name",
+    "firstLoginNameExample": "Alex Smith",
+    "nameCheckFailed": "Could not load your profile. Check your connection and try again.",
+    "nameSaveFailed": "Could not save your name. Please try again.",
     "editDisplayname": "Edit displayname",
     "@editDisplayname": {
         "type": "String",
@@ -996,7 +1014,7 @@
         "type": "String",
         "placeholders": {}
     },
-    "inviteText": "{username} invited you to FluffyChat.\n1. Visit fluffychat.im and install the app \n2. Sign up or sign in \n3. Open the invite link: \n {link}",
+    "inviteText": "{username} invited you to 5S Chat. Open the link and sign in to start chatting.\n{link}",
     "@inviteText": {
         "type": "String",
         "placeholders": {
@@ -1506,6 +1524,7 @@
         "type": "String",
         "placeholders": {}
     },
+    "attachFile": "Attach file",
     "sendImage": "Send image",
     "@sendImage": {
         "type": "String",
@@ -1590,11 +1609,22 @@
         "placeholders": {}
     },
     "setChatDescription": "Set chat description",
+    "statusAtWork": "At work",
+    "statusLunch": "Lunch",
+    "statusDayOff": "Day off",
+    "statusVacation": "Vacation",
+    "statusSickLeave": "Sick leave",
+    "statusOther": "Other (write your own)",
+    "statusCustomHint": "Enter your status",
     "setStatus": "Set status",
     "@setStatus": {
         "type": "String",
         "placeholders": {}
     },
+    "updateRooms": "Update rooms",
+    "updateRoomsSent": "Request sent. The summary will appear in File exchange.",
+    "fileExchangeUnavailable": "Your personal File exchange chat is unavailable. Check your access to it.",
+    "updateRoomsFailed": "Could not send the room update request. Please try again.",
     "settings": "Settings",
     "@settings": {
         "type": "String",
@@ -2125,7 +2155,7 @@
             }
         }
     },
-    "searchChatsRooms": "Search for #chats, @users...",
+    "searchChatsRooms": "Search chats...",
     "nothingFound": "Nothing found...",
     "groupName": "Group name",
     "createGroupAndInviteUsers": "Create a group and invite users",

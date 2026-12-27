@@ -6,6 +6,7 @@
 import 'package:async/async.dart';
 import 'package:fluffychat/config/setting_keys.dart';
 import 'package:fluffychat/l10n/l10n.dart';
+import 'package:fluffychat/pages/settings/update_rooms_tile.dart';
 import 'package:fluffychat/utils/fluffy_share.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
 import 'package:fluffychat/utils/pwa_installer.dart';
@@ -15,7 +16,6 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:matrix/matrix.dart' hide Result;
 import 'package:url_launcher/url_launcher.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 
 import '../../widgets/mxc_image_viewer.dart';
 import 'settings.dart';
@@ -28,6 +28,7 @@ class SettingsView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final client = Matrix.of(context).client;
     final activeRoute = GoRouter.of(
       context,
     ).routeInformationProvider.value.uri.path;
@@ -49,8 +50,7 @@ class SettingsView extends StatelessWidget {
               builder: (context, snapshot) {
                 final profile = snapshot.data;
                 final avatar = profile?.avatarUrl;
-                final mxid =
-                    Matrix.of(context).client.userID ?? L10n.of(context).user;
+                final mxid = client.userID ?? L10n.of(context).user;
                 final displayname =
                     profile?.displayName ?? mxid.localpart ?? mxid;
                 return Column(
@@ -115,17 +115,10 @@ class SettingsView extends StatelessWidget {
                 );
               },
             ),
-            SwitchListTile.adaptive(
-              controlAffinity: ListTileControlAffinity.trailing,
-              value: controller.cryptoIdentityConnected == true,
-              secondary: const Icon(Icons.backup_outlined),
-              title: Text(L10n.of(context).chatBackup),
-              onChanged: controller.firstRunBootstrapAction,
-              contentPadding: EdgeInsets.only(left: 16, right: 8),
-            ),
+            UpdateRoomsTile(key: ObjectKey(client), client: client),
             FutureBuilder(
               future: Result.capture(
-                Matrix.of(context).client.getAuthMetadata(),
+                client.getAuthMetadata(),
               ).then((result) => result.asValue?.value),
               builder: (context, snapshot) {
                 final accountManageUrl = snapshot.data?.accountManagementUri;
@@ -142,12 +135,6 @@ class SettingsView extends StatelessWidget {
                   ),
                 );
               },
-            ),
-            ListTile(
-              leading: const Icon(Icons.language_outlined),
-              title: const Text('Язык'),
-              trailing: Text(AppSettings.appLocale.value.toUpperCase()),
-              onTap: controller.changeLanguageAction,
             ),
             ListTile(
               leading: const Icon(Icons.format_paint_outlined),
@@ -173,40 +160,6 @@ class SettingsView extends StatelessWidget {
                   ? theme.colorScheme.surfaceContainerHigh
                   : null,
             ),
-            ListTile(
-              leading: const Icon(Icons.forum_outlined),
-              title: Text(L10n.of(context).chat),
-              onTap: () => context.go('/rooms/settings/chat'),
-              tileColor: activeRoute.startsWith('/rooms/settings/chat')
-                  ? theme.colorScheme.surfaceContainerHigh
-                  : null,
-            ),
-            ListTile(
-              leading: const Icon(Icons.shield_outlined),
-              title: Text(L10n.of(context).security),
-              onTap: () => context.go('/rooms/settings/security'),
-              tileColor: activeRoute.startsWith('/rooms/settings/security')
-                  ? theme.colorScheme.surfaceContainerHigh
-                  : null,
-            ),
-            Divider(color: theme.dividerColor),
-            ListTile(
-              leading: const Icon(Icons.dns_outlined),
-              title: Text(
-                L10n.of(context).aboutHomeserver(
-                  Matrix.of(context).client.userID?.domain ?? 'homeserver',
-                ),
-              ),
-              onTap: () => context.go('/rooms/settings/homeserver'),
-              tileColor: activeRoute.startsWith('/rooms/settings/homeserver')
-                  ? theme.colorScheme.surfaceContainerHigh
-                  : null,
-            ),
-            ListTile(
-              leading: const Icon(Icons.privacy_tip_outlined),
-              title: Text(L10n.of(context).privacy),
-              onTap: () => launchUrlString(AppSettings.privacyPolicy.value),
-            ),
             if (PlatformInfos.isWeb)
               ValueListenableBuilder<bool>(
                 valueListenable: PwaInstaller.canInstall,
@@ -223,9 +176,18 @@ class SettingsView extends StatelessWidget {
                 },
               ),
             ListTile(
-              leading: const Icon(Icons.info_outline_rounded),
-              title: Text(L10n.of(context).about),
-              onTap: () => PlatformInfos.showDialog(context),
+              leading: const Icon(Icons.shield_outlined),
+              title: Text(L10n.of(context).security),
+              onTap: () => context.go('/rooms/settings/security'),
+              tileColor: activeRoute.startsWith('/rooms/settings/security')
+                  ? theme.colorScheme.surfaceContainerHigh
+                  : null,
+            ),
+            ListTile(
+              leading: const Icon(Icons.language_outlined),
+              title: const Text('Язык'),
+              trailing: Text(AppSettings.appLocale.value.toUpperCase()),
+              onTap: controller.changeLanguageAction,
             ),
             Divider(color: theme.dividerColor),
             ListTile(

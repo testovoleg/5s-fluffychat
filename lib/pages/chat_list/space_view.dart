@@ -9,8 +9,10 @@ import 'dart:convert';
 import 'package:collection/collection.dart';
 import 'package:fluffychat/config/app_config.dart';
 import 'package:fluffychat/l10n/l10n.dart';
+import 'package:fluffychat/pages/chat_list/chat_list_toolbar.dart';
 import 'package:fluffychat/pages/chat_list/empty_chats_placeholder.dart';
 import 'package:fluffychat/pages/chat_list/unread_bubble.dart';
+import 'package:fluffychat/utils/five_s_room.dart';
 import 'package:fluffychat/utils/localized_exception_extension.dart';
 import 'package:fluffychat/utils/stream_extension.dart';
 import 'package:fluffychat/utils/string_color.dart';
@@ -32,16 +34,18 @@ enum SpaceChildAction {
   leave,
 }
 
-enum SpaceActions { addChild, settings, leave }
+enum _CreateAction { chat, group }
 
 class SpaceView extends StatefulWidget {
   final String spaceId;
+  final Widget profileButton;
   final void Function() onBack;
   final void Function(Room room) onChatTab;
   final String? activeChat;
 
   const SpaceView({
     required this.spaceId,
+    required this.profileButton,
     required this.onBack,
     required this.onChatTab,
     required this.activeChat,
@@ -88,7 +92,7 @@ class _SpaceViewState extends State<SpaceView> {
     final room = matrix.client.getRoomById(widget.spaceId);
     if (room == null) return;
 
-    final cacheKey = 'spaces_history_cache${room.id}';
+    final cacheKey = 'spaces_history_cache_${room.client.userID}_${room.id}';
     if (_discoveredChildren.isEmpty) {
       final cachedChildren = matrix.store.getStringList(cacheKey);
       if (cachedChildren != null) {
@@ -169,38 +173,14 @@ class _SpaceViewState extends State<SpaceView> {
     if (room != null) widget.onChatTab(room);
   }
 
-  Future<void> _onSpaceAction(SpaceActions action) async {
-    final space = Matrix.of(context).client.getRoomById(widget.spaceId);
-
-    switch (action) {
-      case SpaceActions.settings:
-        await space?.postLoad();
-        if (!mounted) return;
-        context.push('/rooms/${widget.spaceId}/details');
-        break;
-      case SpaceActions.addChild:
-        context.go('/rooms/newgroup?space_id=${widget.spaceId}');
-        break;
-      case SpaceActions.leave:
-        final confirmed = await showOkCancelAlertDialog(
-          context: context,
-          title: L10n.of(context).areYouSure,
-          message: L10n.of(context).archiveRoomDescription,
-          okLabel: L10n.of(context).leave,
-          cancelLabel: L10n.of(context).cancel,
-          isDestructive: true,
-        );
-        if (!mounted) return;
-        if (confirmed != OkCancelResult.ok) return;
-
-        final success = await showFutureLoadingDialog(
-          context: context,
-          future: () async => await space?.leave(),
-        );
-        if (!mounted) return;
-        if (success.error != null) return;
-        widget.onBack();
-    }
+  void _create(_CreateAction action) {
+    final path = switch (action) {
+      _CreateAction.chat => '/rooms/newprivatechat',
+      _CreateAction.group => '/rooms/newgroup',
+    };
+    context.go(
+      Uri(path: path, queryParameters: {'spaceId': widget.spaceId}).toString(),
+    );
   }
 
   Future<void> _showSpaceChildEditMenu(
@@ -370,7 +350,6 @@ class _SpaceViewState extends State<SpaceView> {
 
     final room = Matrix.of(context).client.getRoomById(widget.spaceId);
     final displayname = room?.getLocalizedDisplayname() ?? l10n.nothingFound;
-    final spaceTopic = room?.topic.trim() ?? '';
     const avatarSize = AppConfig.chatListAvatarSize;
     final spaceAvatarBorderRadius = BorderRadius.circular(
       AppConfig.chatListSquareCornerRadius,
@@ -402,13 +381,9 @@ class _SpaceViewState extends State<SpaceView> {
 
                 return CustomScrollView(
                   slivers: [
-                    SliverAppBar(
-                      toolbarHeight: 72,
-                      floating: true,
-                      scrolledUnderElevation: 0,
-                      backgroundColor: Colors.transparent,
-                      automaticallyImplyLeading: false,
-                      title: TextField(
+                    ChatListToolbar(
+                      profileButton: widget.profileButton,
+                      searchBuilder: (suffixIcon) => TextField(
                         controller: _filterController,
                         onChanged: (_) => setState(() {}),
                         textInputAction: TextInputAction.search,
@@ -441,6 +416,7 @@ class _SpaceViewState extends State<SpaceView> {
                             vertical: 12,
                           ),
                           hintText: l10n.search,
+                          suffixIcon: suffixIcon,
                           hintStyle: TextStyle(
                             color: theme.colorScheme.onSurfaceVariant,
                             fontWeight: FontWeight.normal,
@@ -489,8 +465,9 @@ class _SpaceViewState extends State<SpaceView> {
                             ),
                             const SizedBox(width: 12),
                             Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
+                              child: Wrap(
+                                spacing: 8,
+                                crossAxisAlignment: WrapCrossAlignment.center,
                                 children: [
                                   Text(
                                     displayname,
@@ -500,36 +477,44 @@ class _SpaceViewState extends State<SpaceView> {
                                       fontWeight: FontWeight.w700,
                                     ),
                                   ),
-                                  if (spaceTopic.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 2),
-                                      child: Text(
-                                        spaceTopic,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                              color: theme
-                                                  .colorScheme
-                                                  .onSurfaceVariant,
-                                            ),
-                                      ),
+                                  Text(
+                                    l10n.countChats(room.joinedChatCount),
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
                                     ),
+                                  ),
                                 ],
                               ),
                             ),
-                            IconButton(
-                              tooltip: l10n.settings,
-                              onPressed: () =>
-                                  _onSpaceAction(SpaceActions.settings),
-                              icon: const Icon(Icons.more_vert),
-                            ),
-                            if (isAdmin)
-                              IconButton(
-                                tooltip: l10n.addChatOrSubSpace,
-                                onPressed: () =>
-                                    _onSpaceAction(SpaceActions.addChild),
+                            if (room.isCompanySpace &&
+                                room.membership == Membership.join)
+                              PopupMenuButton<_CreateAction>(
+                                tooltip: l10n.createNewChat,
                                 icon: const Icon(Icons.edit_square),
+                                position: PopupMenuPosition.under,
+                                onSelected: _create,
+                                itemBuilder: (_) => [
+                                  PopupMenuItem(
+                                    value: _CreateAction.chat,
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.chat_outlined),
+                                        const SizedBox(width: 12),
+                                        Text(l10n.chat),
+                                      ],
+                                    ),
+                                  ),
+                                  PopupMenuItem(
+                                    value: _CreateAction.group,
+                                    child: Row(
+                                      children: [
+                                        const Icon(Icons.group_add_outlined),
+                                        const SizedBox(width: 12),
+                                        Text(l10n.group),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
                           ],
                         ),

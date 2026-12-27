@@ -12,10 +12,12 @@ import 'package:fluffychat/utils/file_selector.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_locals.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/show_modal_action_popup.dart';
+import 'package:fluffychat/widgets/adaptive_dialogs/show_ok_cancel_alert_dialog.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/show_text_input_dialog.dart';
 import 'package:fluffychat/widgets/future_loading_dialog.dart';
 import 'package:fluffychat/widgets/matrix.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:matrix/matrix.dart';
 
@@ -40,6 +42,26 @@ class ChatDetailsController extends State<ChatDetails> {
       setState(() => displaySettings = !displaySettings);
 
   String? get roomId => widget.roomId;
+
+  Future<void> leaveRoom(Room room) async {
+    final l10n = L10n.of(context);
+    final confirmed = await showOkCancelAlertDialog(
+      context: context,
+      title: l10n.areYouSure,
+      message: l10n.archiveRoomDescription,
+      okLabel: l10n.leave,
+      cancelLabel: l10n.cancel,
+      isDestructive: true,
+    );
+    if (confirmed != OkCancelResult.ok || !mounted) return;
+
+    final router = GoRouter.of(context);
+    final result = await showFutureLoadingDialog(
+      context: context,
+      future: room.leave,
+    );
+    if (result.error == null) router.go('/rooms');
+  }
 
   Future<void> setDisplaynameAction() async {
     final l10n = L10n.of(context);

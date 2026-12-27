@@ -7,6 +7,7 @@ import 'package:fluffychat/config/app_config.dart';
 import 'package:fluffychat/config/themes.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/new_private_chat/new_private_chat.dart';
+import 'package:fluffychat/utils/chat_invite.dart';
 import 'package:fluffychat/utils/localized_exception_extension.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
 import 'package:fluffychat/utils/url_launcher.dart';
@@ -16,7 +17,6 @@ import 'package:fluffychat/widgets/matrix.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:matrix/matrix.dart';
-import 'package:pretty_qr_code/pretty_qr_code.dart';
 
 import '../../widgets/qr_code_viewer.dart';
 
@@ -146,17 +146,18 @@ class NewPrivateChatView extends StatelessWidget {
                             title: Text(L10n.of(context).shareInviteLink),
                             onTap: controller.inviteAction,
                           ),
-                          ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor:
-                                  theme.colorScheme.tertiaryContainer,
-                              foregroundColor:
-                                  theme.colorScheme.onTertiaryContainer,
-                              child: const Icon(Icons.group_add_outlined),
+                          if (controller.widget.spaceId == null)
+                            ListTile(
+                              leading: CircleAvatar(
+                                backgroundColor:
+                                    theme.colorScheme.tertiaryContainer,
+                                foregroundColor:
+                                    theme.colorScheme.onTertiaryContainer,
+                                child: const Icon(Icons.group_add_outlined),
+                              ),
+                              title: Text(L10n.of(context).createGroup),
+                              onTap: () => context.go('/rooms/newgroup'),
                             ),
-                            title: Text(L10n.of(context).createGroup),
-                            onTap: () => context.go('/rooms/newgroup'),
-                          ),
                           if (PlatformInfos.isMobile)
                             ListTile(
                               leading: CircleAvatar(
@@ -201,14 +202,8 @@ class NewPrivateChatView extends StatelessWidget {
                                       constraints: const BoxConstraints(
                                         maxWidth: 200,
                                       ),
-                                      child: PrettyQrView.data(
-                                        data: 'https://matrix.to/#/$userId',
-                                        decoration: PrettyQrDecoration(
-                                          shape: PrettyQrSmoothSymbol(
-                                            roundFactor: 1,
-                                            color: theme.colorScheme.primary,
-                                          ),
-                                        ),
+                                      child: InviteQrCode(
+                                        ChatInvite.url(userId),
                                       ),
                                     ),
                                   ),

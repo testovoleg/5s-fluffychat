@@ -57,7 +57,7 @@ class ChatSearchMessageTab extends StatelessWidget {
 
     return SelectionArea(
       child: ListView.separated(
-        itemCount: events.length + 1,
+        itemCount: events.length + (endReached && events.isNotEmpty ? 0 : 1),
         separatorBuilder: (context, _) =>
             Divider(color: theme.dividerColor, height: 1),
         itemBuilder: (context, i) {

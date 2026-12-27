@@ -153,7 +153,7 @@ class ChatAppBarTitle extends StatelessWidget {
                                             if ((presence?.currentlyActive ==
                                                     true ||
                                                 lastActiveTimestamp != null))
-                                              Text(' ◦ ', style: style),
+                                              Text(' • ', style: style),
                                             Expanded(
                                               child: Text(
                                                 statusMessage,
@@ -181,7 +181,7 @@ class ChatAppBarTitle extends StatelessWidget {
                                         style: style,
                                       ),
                                       if (room.topic.isNotEmpty) ...[
-                                        Text(' ◦ ', style: style),
+                                        Text(' • ', style: style),
                                         Expanded(
                                           child: Text(
                                             room.topic,

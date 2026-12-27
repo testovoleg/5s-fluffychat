@@ -9,6 +9,8 @@ import 'package:fluffychat/widgets/adaptive_dialogs/show_ok_cancel_alert_dialog.
 import 'package:fluffychat/widgets/avatar.dart';
 import 'package:fluffychat/widgets/future_loading_dialog.dart';
 import 'package:fluffychat/widgets/matrix.dart';
+import 'package:fluffychat/widgets/presence_builder.dart';
+import 'package:fluffychat/widgets/profile_status_dot.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:matrix/matrix.dart' hide Result;
@@ -32,42 +34,19 @@ class ClientChooserButton extends StatelessWidget {
       );
     return <PopupMenuEntry<Object>>[
       PopupMenuItem(
-        value: SettingsAction.newGroup,
-        child: Row(
-          children: [
-            const Icon(Icons.group_add_outlined),
-            const SizedBox(width: 18),
-            Text(L10n.of(context).createGroup),
-          ],
-        ),
-      ),
-      PopupMenuItem(
         value: SettingsAction.setStatus,
         child: Row(
           children: [
             const Icon(Icons.edit_outlined),
             const SizedBox(width: 18),
-            Text(L10n.of(context).setStatus),
-          ],
-        ),
-      ),
-      PopupMenuItem(
-        value: SettingsAction.newChat,
-        child: Row(
-          children: [
-            const Icon(Icons.chat_outlined),
-            const SizedBox(width: 18),
-            Text(L10n.of(context).newChat),
-          ],
-        ),
-      ),
-      PopupMenuItem(
-        value: SettingsAction.archive,
-        child: Row(
-          children: [
-            const Icon(Icons.archive_outlined),
-            const SizedBox(width: 18),
-            Text(L10n.of(context).archive),
+            Expanded(
+              child: PresenceBuilder(
+                client: matrix.client,
+                userId: matrix.client.userID,
+                builder: (_, presence) =>
+                    ProfileStatusLabel(status: presence?.statusMsg),
+              ),
+            ),
           ],
         ),
       ),
@@ -174,8 +153,7 @@ class ClientChooserButton extends StatelessWidget {
     final matrix = Matrix.of(context);
     final client = Result(() => matrix.client).asValue?.value;
 
-    var clientCount = 0;
-    matrix.accountBundles.forEach((key, value) => clientCount += value.length);
+    final userId = client?.userID;
     return FutureBuilder<Profile>(
       future: client?.isLogged() == true ? client?.fetchOwnProfile() : null,
       builder: (context, snapshot) => Material(
@@ -187,10 +165,28 @@ class ClientChooserButton extends StatelessWidget {
           tooltip: 'Accounts and settings',
           onSelected: (o) => _clientSelected(o, context),
           itemBuilder: _bundleMenuItems,
-          icon: Avatar(
-            mxContent: snapshot.data?.avatarUrl,
-            name: snapshot.data?.displayName ?? client?.userID?.localpart,
-            size: 32,
+          icon: Stack(
+            children: [
+              Avatar(
+                mxContent: snapshot.data?.avatarUrl,
+                name: snapshot.data?.displayName ?? userId?.localpart,
+                size: 32,
+              ),
+              if (userId != null)
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: PresenceBuilder(
+                    key: ValueKey(userId),
+                    client: client,
+                    userId: userId,
+                    builder: (_, presence) => ProfileStatusDot(
+                      status: presence?.statusMsg,
+                      announceStatus: true,
+                    ),
+                  ),
+                ),
+            ],
           ),
         ),
       ),
@@ -208,17 +204,8 @@ class ClientChooserButton extends StatelessWidget {
           if (!context.mounted) return;
           context.go('/rooms/settings/addaccount');
           break;
-        case SettingsAction.newGroup:
-          context.go('/rooms/newgroup');
-          break;
-        case SettingsAction.newChat:
-          context.go('/rooms/newprivatechat');
-          break;
         case SettingsAction.settings:
           context.go('/rooms/settings');
-          break;
-        case SettingsAction.archive:
-          context.go('/rooms/archive');
           break;
         case SettingsAction.setStatus:
           controller.setStatus();
@@ -228,11 +215,35 @@ class ClientChooserButton extends StatelessWidget {
   }
 }
 
-enum SettingsAction {
-  addAccount,
-  newGroup,
-  newChat,
-  setStatus,
-  settings,
-  archive,
+class ProfileStatusLabel extends StatelessWidget {
+  final String? status;
+
+  const ProfileStatusLabel({super.key, required this.status});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = L10n.of(context);
+    final message = status?.trim() ?? '';
+    if (message.isEmpty) return Text(l10n.setStatus);
+
+    return Row(
+      children: [
+        ProfileStatusDot(status: message),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Tooltip(
+            message: message,
+            excludeFromSemantics: true,
+            child: Text(
+              message.replaceAll(RegExp(r'\s+'), ' '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }
+
+enum SettingsAction { addAccount, setStatus, settings }

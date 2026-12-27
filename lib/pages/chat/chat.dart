@@ -10,12 +10,12 @@ import 'package:collection/collection.dart';
 import 'package:desktop_drop/desktop_drop.dart';
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
-import 'package:file_picker/file_picker.dart';
 import 'package:fluffychat/config/setting_keys.dart';
 import 'package:fluffychat/config/themes.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/chat/chat_view.dart';
 import 'package:fluffychat/pages/chat/event_info_dialog.dart';
+import 'package:fluffychat/pages/chat/mention_suggestions.dart';
 import 'package:fluffychat/pages/chat/start_poll_bottom_sheet.dart';
 import 'package:fluffychat/pages/chat/trust_user_key_dialog.dart';
 import 'package:fluffychat/pages/chat/utils/web_file_to_x_file.dart';
@@ -27,7 +27,9 @@ import 'package:fluffychat/utils/matrix_sdk_extensions/event_extension.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/filtered_timeline_extension.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_locals.dart';
 import 'package:fluffychat/utils/other_party_can_receive.dart';
+import 'package:fluffychat/utils/personal_mentions.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
+import 'package:fluffychat/utils/room_polls.dart';
 import 'package:fluffychat/utils/show_scaffold_dialog.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/show_modal_action_popup.dart';
 import 'package:fluffychat/widgets/adaptive_dialogs/show_ok_cancel_alert_dialog.dart';
@@ -302,8 +304,12 @@ class ChatController extends State<ChatPageWithRoom>
     if (!mounted || !proceed) return;
     for (final item in shareItems) {
       if (item is FileShareItem) continue;
-      if (item is TextShareItem) room.sendTextEvent(item.value);
-      if (item is ContentShareItem) room.sendEvent(item.value.copy());
+      if (item is TextShareItem) {
+        room.sendTextEvent(escapeRoomMention(item.value));
+      }
+      if (item is ContentShareItem) {
+        room.sendEvent(personalMentionsOnly(item.value.copy()));
+      }
     }
     final files = shareItems
         .whereType<FileShareItem>()
@@ -341,9 +347,10 @@ class ChatController extends State<ChatPageWithRoom>
     }
 
     if (!HardwareKeyboard.instance.isShiftPressed &&
-        evt.logicalKey.keyLabel == 'Enter' &&
+        (evt.logicalKey == LogicalKeyboardKey.enter ||
+            evt.logicalKey == LogicalKeyboardKey.numpadEnter) &&
         AppSettings.sendOnEnter.value) {
-      if (evt is KeyDownEvent) {
+      if (evt is KeyDownEvent && !mentions.completeOnEnter(sendController)) {
         send();
       }
       return KeyEventResult.handled;
@@ -631,6 +638,7 @@ class ChatController extends State<ChatPageWithRoom>
     super.dispose();
   }
 
+  final mentions = MentionSuggestions();
   TextEditingController sendController = TextEditingController();
 
   void setSendingClient(Client c) {
@@ -691,7 +699,7 @@ class ChatController extends State<ChatPageWithRoom>
 
     // ignore: unawaited_futures
     room.sendTextEvent(
-      sendController.text,
+      escapeRoomMention(sendController.text),
       inReplyTo: replyEvent,
       editEventId: editEvent?.eventId,
       parseCommands: parseCommands,
@@ -711,8 +719,8 @@ class ChatController extends State<ChatPageWithRoom>
     });
   }
 
-  Future<void> sendFileAction({FileType type = FileType.any}) async {
-    final files = await selectFiles(context, allowMultiple: true, type: type);
+  Future<void> sendFileAction() async {
+    final files = await selectFiles(context, allowMultiple: true);
     if (files.isEmpty) return;
     if (!mounted) return;
     await showAdaptiveDialog(
@@ -966,37 +974,6 @@ class ChatController extends State<ChatPageWithRoom>
       showEmojiPicker = false;
       selectedEvents.clear();
     });
-  }
-
-  Future<void> reportEventAction() async {
-    final event = selectedEvents.single;
-    final l10n = L10n.of(context);
-    final scaffoldMessenger = ScaffoldMessenger.of(context);
-    if (!mounted) return;
-    final reason = await showTextInputDialog(
-      context: context,
-      title: l10n.whyDoYouWantToReportThis,
-      okLabel: l10n.ok,
-      cancelLabel: l10n.cancel,
-      hintText: l10n.reason,
-    );
-    if (reason == null || reason.isEmpty) return;
-    if (!mounted) return;
-    final result = await showFutureLoadingDialog(
-      context: context,
-      future: () => Matrix.of(
-        context,
-      ).client.reportEvent(event.roomId!, event.eventId, reason: reason),
-    );
-    if (result.error != null) return;
-    if (!mounted) return;
-    setState(() {
-      showEmojiPicker = false;
-      selectedEvents.clear();
-    });
-    scaffoldMessenger.showSnackBar(
-      SnackBar(content: Text(l10n.contentHasBeenReported)),
-    );
   }
 
   Future<void> deleteErrorEventsAction() async {
@@ -1376,39 +1353,16 @@ class ChatController extends State<ChatPageWithRoom>
   }
 
   void onInputBarSubmitted(String _) {
-    send();
+    if (!mentions.completeOnEnter(sendController)) send();
     FocusScope.of(context).requestFocus(inputFocus);
   }
 
-  void onAddPopupMenuButtonSelected(AddPopupMenuActions choice) {
-    room.client.getConfig();
-
-    switch (choice) {
-      case AddPopupMenuActions.image:
-        sendFileAction(type: FileType.image);
-        return;
-      case AddPopupMenuActions.video:
-        sendFileAction(type: FileType.video);
-        return;
-      case AddPopupMenuActions.file:
-        sendFileAction();
-        return;
-      case AddPopupMenuActions.poll:
-        showAdaptiveBottomSheet(
-          context: context,
-          builder: (context) => StartPollBottomSheet(room: room),
-        );
-        return;
-      case AddPopupMenuActions.photoCamera:
-        openCameraAction();
-        return;
-      case AddPopupMenuActions.videoCamera:
-        openVideoCameraAction();
-        return;
-      case AddPopupMenuActions.location:
-        sendLocationAction();
-        return;
-    }
+  void startPollAction() {
+    if (!room.canStartPoll) return;
+    showAdaptiveBottomSheet(
+      context: context,
+      builder: (context) => StartPollBottomSheet(room: room),
+    );
   }
 
   Future<void> unpinEvent(String eventId) async {
@@ -1654,14 +1608,4 @@ class ChatController extends State<ChatPageWithRoom>
       ),
     );
   }
-}
-
-enum AddPopupMenuActions {
-  image,
-  video,
-  file,
-  poll,
-  photoCamera,
-  videoCamera,
-  location,
 }

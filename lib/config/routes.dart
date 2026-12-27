@@ -24,7 +24,6 @@ import 'package:fluffychat/pages/new_group/new_group.dart';
 import 'package:fluffychat/pages/new_private_chat/new_private_chat.dart';
 import 'package:fluffychat/pages/settings/settings.dart';
 import 'package:fluffychat/pages/settings_3pid/settings_3pid.dart';
-import 'package:fluffychat/pages/settings_chat/settings_chat.dart';
 import 'package:fluffychat/pages/settings_emotes/settings_emotes.dart';
 import 'package:fluffychat/pages/settings_homeserver/settings_homeserver.dart';
 import 'package:fluffychat/pages/settings_ignore_list/settings_ignore_list.dart';
@@ -33,7 +32,9 @@ import 'package:fluffychat/pages/settings_password/settings_password.dart';
 import 'package:fluffychat/pages/settings_security/settings_security.dart';
 import 'package:fluffychat/pages/settings_style/settings_style.dart';
 import 'package:fluffychat/pages/sign_in/sign_in_page.dart';
+import 'package:fluffychat/utils/chat_invite.dart';
 import 'package:fluffychat/widgets/config_viewer.dart';
+import 'package:fluffychat/widgets/first_login_name.dart';
 import 'package:fluffychat/widgets/layouts/empty_page.dart';
 import 'package:fluffychat/widgets/layouts/two_column_layout.dart';
 import 'package:fluffychat/widgets/log_view.dart';
@@ -54,9 +55,13 @@ abstract class AppRoutes {
   static FutureOr<String?> loggedOutRedirect(
     BuildContext context,
     GoRouterState state,
-  ) => Matrix.of(context).widget.clients.any((client) => client.isLogged())
-      ? null
-      : '/home';
+  ) {
+    if (Matrix.of(context).widget.clients.any((client) => client.isLogged())) {
+      return null;
+    }
+    ChatInvite.remember(state.uri);
+    return '/home';
+  }
 
   AppRoutes();
 
@@ -123,18 +128,31 @@ abstract class AppRoutes {
       pageBuilder: (context, state, child) => noTransitionPageBuilder(
         context,
         state,
-        FluffyThemes.isColumnMode(context) &&
-                state.fullPath?.startsWith('/rooms/settings') == false
-            ? TwoColumnLayout(
-                mainView: ChatList(
-                  activeChat: state.pathParameters['roomid'],
-                  activeSpace: state.uri.queryParameters['spaceId'],
-                  displayNavigationRail:
-                      state.path?.startsWith('/rooms/settings') != true,
-                ),
-                sideView: child,
-              )
-            : child,
+        // Switching accounts on /rooms does not always rebuild the route.
+        StreamBuilder<void>(
+          stream: Matrix.of(context).activeClientChanges,
+          builder: (context, _) {
+            // The outgoing shell can rebuild after the last account logs out.
+            final client = Matrix.of(context).clientOrNull;
+            if (client == null) return const SizedBox.shrink();
+            return FirstLoginName(
+              client: client,
+              child:
+                  FluffyThemes.isColumnMode(context) &&
+                      state.fullPath?.startsWith('/rooms/settings') == false
+                  ? TwoColumnLayout(
+                      mainView: ChatList(
+                        activeChat: state.pathParameters['roomid'],
+                        activeSpace: state.uri.queryParameters['spaceId'],
+                        displayNavigationRail:
+                            state.path?.startsWith('/rooms/settings') != true,
+                      ),
+                      sideView: child,
+                    )
+                  : child,
+            );
+          },
+        ),
       ),
       routes: [
         GoRoute(
@@ -173,14 +191,21 @@ abstract class AppRoutes {
             ),
             GoRoute(
               path: 'newprivatechat',
-              pageBuilder: (context, state) => defaultPageBuilder(
-                context,
-                state,
-                NewPrivateChat(
-                  key: ValueKey('new_chat_${state.uri.fragment}'),
-                  deeplink: state.uri.fragment,
-                ),
-              ),
+              pageBuilder: (context, state) {
+                final link =
+                    ChatInvite.fromRoute(state.uri) ?? state.uri.fragment;
+                return defaultPageBuilder(
+                  context,
+                  state,
+                  NewPrivateChat(
+                    key: ValueKey(state.uri),
+                    deeplink: link,
+                    spaceId: link.isEmpty
+                        ? state.uri.queryParameters['spaceId']
+                        : null,
+                  ),
+                );
+              },
               redirect: loggedOutRedirect,
             ),
             GoRoute(
@@ -188,7 +213,11 @@ abstract class AppRoutes {
               pageBuilder: (context, state) => defaultPageBuilder(
                 context,
                 state,
-                NewGroup(spaceId: state.uri.queryParameters['space_id']),
+                NewGroup(
+                  spaceId:
+                      state.uri.queryParameters['spaceId'] ??
+                      state.uri.queryParameters['space_id'],
+                ),
               ),
               redirect: loggedOutRedirect,
             ),
@@ -235,6 +264,21 @@ abstract class AppRoutes {
                         const SettingsNotifications(),
                       ),
                       redirect: loggedOutRedirect,
+                      routes: [
+                        GoRoute(
+                          path: 'muted-users',
+                          pageBuilder: (context, state) {
+                            return defaultPageBuilder(
+                              context,
+                              state,
+                              SettingsIgnoreList(
+                                initialUserId: state.extra?.toString(),
+                              ),
+                            );
+                          },
+                          redirect: loggedOutRedirect,
+                        ),
+                      ],
                     ),
                     GoRoute(
                       path: 'style',
@@ -254,27 +298,12 @@ abstract class AppRoutes {
                       ),
                       redirect: loggedOutRedirect,
                     ),
-                    GoRoute(
-                      path: 'chat',
-                      pageBuilder: (context, state) => defaultPageBuilder(
-                        context,
-                        state,
-                        const SettingsChat(),
+                    // Keep bookmarks for the former chat settings working.
+                    for (final path in ['chat', 'chat/emotes'])
+                      GoRoute(
+                        path: path,
+                        redirect: (_, _) => '/rooms/settings/style',
                       ),
-                      routes: [
-                        GoRoute(
-                          path: 'emotes',
-                          pageBuilder: (context, state) => defaultPageBuilder(
-                            context,
-                            state,
-                            EmotesSettings(
-                              roomId: state.pathParameters['roomid'],
-                            ),
-                          ),
-                        ),
-                      ],
-                      redirect: loggedOutRedirect,
-                    ),
                     GoRoute(
                       path: 'addaccount',
                       redirect: loggedOutRedirect,
@@ -315,14 +344,7 @@ abstract class AppRoutes {
                     ),
                     GoRoute(
                       path: 'homeserver',
-                      pageBuilder: (context, state) {
-                        return defaultPageBuilder(
-                          context,
-                          state,
-                          const SettingsHomeserver(),
-                        );
-                      },
-                      redirect: loggedOutRedirect,
+                      redirect: (_, _) => '/rooms/settings/security/homeserver',
                     ),
                     GoRoute(
                       path: 'security',
@@ -334,25 +356,21 @@ abstract class AppRoutes {
                       ),
                       routes: [
                         GoRoute(
+                          path: 'homeserver',
+                          pageBuilder: (context, state) => defaultPageBuilder(
+                            context,
+                            state,
+                            const SettingsHomeserver(),
+                          ),
+                          redirect: loggedOutRedirect,
+                        ),
+                        GoRoute(
                           path: 'password',
                           pageBuilder: (context, state) {
                             return defaultPageBuilder(
                               context,
                               state,
                               const SettingsPassword(),
-                            );
-                          },
-                          redirect: loggedOutRedirect,
-                        ),
-                        GoRoute(
-                          path: 'ignorelist',
-                          pageBuilder: (context, state) {
-                            return defaultPageBuilder(
-                              context,
-                              state,
-                              SettingsIgnoreList(
-                                initialUserId: state.extra?.toString(),
-                              ),
                             );
                           },
                           redirect: loggedOutRedirect,

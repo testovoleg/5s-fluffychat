@@ -10,7 +10,6 @@ import 'package:fluffychat/pages/chat_details/chat_details.dart';
 import 'package:fluffychat/pages/chat_details/participant_list_item.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_locals.dart';
 import 'package:fluffychat/widgets/avatar.dart';
-import 'package:fluffychat/widgets/chat_settings_popup_menu.dart';
 import 'package:fluffychat/widgets/future_loading_dialog.dart';
 import 'package:fluffychat/widgets/layouts/max_width_body.dart';
 import 'package:fluffychat/widgets/matrix.dart';
@@ -57,11 +56,16 @@ class ChatDetailsView extends StatelessWidget {
             (room.summary.mInvitedMemberCount ?? 0) +
             (room.summary.mJoinedMemberCount ?? 0);
         final canRequestMoreMembers = members.length < actualMembersCount;
-        final iconColor = theme.textTheme.bodyLarge!.color;
         final displayname = room.getLocalizedDisplayname(
           MatrixLocals(L10n.of(context)),
         );
         final isSpace = room.isSpace;
+        final nameLabel = Text(
+          displayname,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.normal),
+        );
         final isColumnMode = FluffyThemes.isColumnMode(context);
         // Side panel in column mode has no back; mobile needs a way back to
         // all chats (space selection lives in ChatList state, not the route).
@@ -81,22 +85,20 @@ class ChatDetailsView extends StatelessWidget {
                           : const Center(child: BackButton())),
             elevation: theme.appBarTheme.elevation,
             actions: <Widget>[
-              if (room.canonicalAlias.isNotEmpty)
+              if (!isSpace && room.canonicalAlias.isNotEmpty)
                 IconButton(
                   tooltip: L10n.of(context).share,
                   icon: const Icon(Icons.qr_code_rounded),
                   onPressed: () =>
                       showQrCodeViewer(context, room.canonicalAlias),
                 )
-              else if (directChatMatrixID != null)
+              else if (!isSpace && directChatMatrixID != null)
                 IconButton(
                   tooltip: L10n.of(context).share,
                   icon: const Icon(Icons.qr_code_rounded),
                   onPressed: () =>
                       showQrCodeViewer(context, directChatMatrixID),
                 ),
-              if (controller.widget.embeddedCloseButton == null)
-                ChatSettingsPopupMenu(room, false),
             ],
             title: isSpace ? null : Text(L10n.of(context).chatDetails),
             backgroundColor: theme.appBarTheme.backgroundColor,
@@ -145,7 +147,8 @@ class ChatDetailsView extends StatelessWidget {
                                       : null,
                                 ),
                               ),
-                              if (!room.isDirectChat &&
+                              if (!isSpace &&
+                                  !room.isDirectChat &&
                                   room.canChangeStateEvent(
                                     EventTypes.RoomAvatar,
                                   ))
@@ -166,94 +169,90 @@ class ChatDetailsView extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.all(8.0),
                           child: Center(
-                            child: TextButton.icon(
-                              onPressed:
-                                  room.isDirectChat ||
-                                      !room.canChangeStateEvent(
-                                        EventTypes.RoomName,
-                                      )
-                                  ? null
-                                  : controller.setDisplaynameAction,
-                              icon:
-                                  room.isDirectChat ||
-                                      !room.canChangeStateEvent(
-                                        EventTypes.RoomName,
-                                      )
-                                  ? null
-                                  : Icon(Icons.edit_outlined, size: 16),
+                            child: isSpace
+                                ? nameLabel
+                                : TextButton.icon(
+                                    onPressed:
+                                        room.isDirectChat ||
+                                            !room.canChangeStateEvent(
+                                              EventTypes.RoomName,
+                                            )
+                                        ? null
+                                        : controller.setDisplaynameAction,
+                                    icon:
+                                        room.isDirectChat ||
+                                            !room.canChangeStateEvent(
+                                              EventTypes.RoomName,
+                                            )
+                                        ? null
+                                        : Icon(Icons.edit_outlined, size: 16),
 
-                              style: TextButton.styleFrom(
-                                foregroundColor: theme.colorScheme.onSurface,
-                                iconColor: theme.colorScheme.onSurface,
-                                disabledForegroundColor:
-                                    theme.colorScheme.onSurface,
-                              ),
-                              label: Text(
-                                displayname,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.normal,
+                                    style: TextButton.styleFrom(
+                                      foregroundColor:
+                                          theme.colorScheme.onSurface,
+                                      iconColor: theme.colorScheme.onSurface,
+                                      disabledForegroundColor:
+                                          theme.colorScheme.onSurface,
+                                    ),
+                                    label: nameLabel,
+                                  ),
+                          ),
+                        ),
+                        if (!isSpace)
+                          StreamBuilder(
+                            stream: room.client.onSync.stream.where(
+                              (s) =>
+                                  s.accountData?.any(
+                                    (data) => data.type == 'm.push_rules',
+                                  ) ??
+                                  false,
+                            ),
+                            builder: (context, _) => Wrap(
+                              alignment: .center,
+                              spacing: 16,
+                              runSpacing: 16,
+                              children: [
+                                _MainChatDetailsButton(
+                                  onPressed: () =>
+                                      context.go('/rooms/${room.id}/search'),
+                                  label: L10n.of(context).search,
+                                  icon: Icons.search,
                                 ),
-                              ),
+                                if (room.pushRuleState == PushRuleState.notify)
+                                  _MainChatDetailsButton(
+                                    onPressed: () => showFutureLoadingDialog(
+                                      context: context,
+                                      future: () => room.setPushRuleState(
+                                        PushRuleState.mentionsOnly,
+                                      ),
+                                    ),
+                                    label: L10n.of(context).mute,
+                                    icon: Icons.notifications_on_outlined,
+                                  )
+                                else
+                                  _MainChatDetailsButton(
+                                    onPressed: () => showFutureLoadingDialog(
+                                      context: context,
+                                      future: () => room.setPushRuleState(
+                                        PushRuleState.notify,
+                                      ),
+                                    ),
+                                    label: L10n.of(context).unmuteChat,
+                                    icon: Icons.notifications_off_outlined,
+                                  ),
+                                if (room.membership == Membership.join)
+                                  _MainChatDetailsButton(
+                                    onPressed: () => controller.leaveRoom(room),
+                                    label: L10n.of(context).leave,
+                                    icon: Icons.logout_outlined,
+                                  ),
+                              ],
                             ),
                           ),
-                        ),
-                        StreamBuilder(
-                          stream: room.client.onSync.stream.where(
-                            (s) =>
-                                s.accountData?.any(
-                                  (data) => data.type == 'm.push_rules',
-                                ) ??
-                                false,
-                          ),
-                          builder: (context, _) => Wrap(
-                            alignment: .center,
-                            spacing: 16,
-                            runSpacing: 16,
-                            children: [
-                              _MainChatDetailsButton(
-                                onPressed: () =>
-                                    context.go('/rooms/${room.id}/search'),
-                                label: L10n.of(context).search,
-                                icon: Icons.search,
-                              ),
-                              _MainChatDetailsButton(
-                                onPressed: () => context.push(
-                                  '/rooms/${room.id}/details/emotes',
-                                ),
-                                label: L10n.of(context).stickers,
-                                icon: Icons.emoji_emotions_outlined,
-                              ),
-                              if (room.pushRuleState == PushRuleState.notify)
-                                _MainChatDetailsButton(
-                                  onPressed: () => showFutureLoadingDialog(
-                                    context: context,
-                                    future: () => room.setPushRuleState(
-                                      PushRuleState.mentionsOnly,
-                                    ),
-                                  ),
-                                  label: L10n.of(context).mute,
-                                  icon: Icons.notifications_on_outlined,
-                                )
-                              else
-                                _MainChatDetailsButton(
-                                  onPressed: () => showFutureLoadingDialog(
-                                    context: context,
-                                    future: () => room.setPushRuleState(
-                                      PushRuleState.notify,
-                                    ),
-                                  ),
-                                  label: L10n.of(context).unmuteChat,
-                                  icon: Icons.notifications_off_outlined,
-                                ),
-                            ],
-                          ),
-                        ),
                         const SizedBox(height: 16),
-                        if (room.canChangeStateEvent(EventTypes.RoomTopic) ||
-                            room.topic.isNotEmpty) ...[
+                        if (!isSpace &&
+                            (room.canChangeStateEvent(EventTypes.RoomTopic) ||
+                                room.topic.isNotEmpty)) ...[
                           ListTile(
                             title: Text(
                               L10n.of(context).chatDescription,
@@ -303,43 +302,6 @@ class ChatDetailsView extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 16),
-                        ],
-                        if (!room.isDirectChat) ...[
-                          Divider(color: theme.dividerColor),
-                          ListTile(
-                            leading: CircleAvatar(
-                              backgroundColor:
-                                  theme.colorScheme.surfaceContainer,
-                              foregroundColor: iconColor,
-                              child: const Icon(
-                                Icons.admin_panel_settings_outlined,
-                              ),
-                            ),
-                            title: Text(L10n.of(context).accessAndVisibility),
-                            subtitle: Text(
-                              L10n.of(context).accessAndVisibilityDescription,
-                            ),
-                            onTap: () => context.push(
-                              '/rooms/${room.id}/details/access',
-                            ),
-                            trailing: const Icon(Icons.chevron_right_outlined),
-                          ),
-                          ListTile(
-                            title: Text(L10n.of(context).chatPermissions),
-                            subtitle: Text(
-                              L10n.of(context).whoCanPerformWhichAction,
-                            ),
-                            leading: CircleAvatar(
-                              backgroundColor:
-                                  theme.colorScheme.surfaceContainer,
-                              foregroundColor: iconColor,
-                              child: const Icon(Icons.tune_outlined),
-                            ),
-                            trailing: const Icon(Icons.chevron_right_outlined),
-                            onTap: () => context.push(
-                              '/rooms/${room.id}/details/permissions',
-                            ),
-                          ),
                         ],
                         Divider(color: theme.dividerColor),
                         ListTile(
@@ -405,14 +367,14 @@ class _MainChatDetailsButton extends StatelessWidget {
         onTap: onPressed,
         borderRadius: BorderRadius.circular(AppConfig.borderRadius),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 8.0),
+          padding: const EdgeInsets.all(8),
           child: Column(
             crossAxisAlignment: .center,
             mainAxisSize: .min,
             children: [
               Icon(icon, color: theme.colorScheme.secondary),
               SizedBox(
-                width: 64,
+                width: 80,
                 child: Text(
                   label,
                   maxLines: 1,

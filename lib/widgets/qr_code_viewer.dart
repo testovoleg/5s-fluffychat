@@ -3,18 +3,18 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:typed_data';
+
 import 'package:fluffychat/config/app_config.dart';
 import 'package:fluffychat/l10n/l10n.dart';
+import 'package:fluffychat/utils/chat_invite.dart';
 import 'package:fluffychat/utils/fluffy_share.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/matrix_file_extension.dart';
 import 'package:fluffychat/widgets/future_loading_dialog.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:image/image.dart';
 import 'package:matrix/matrix.dart';
 import 'package:particles_network/particles_network.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
-import 'package:qr_image/qr_image.dart';
 
 import '../config/themes.dart';
 
@@ -24,27 +24,59 @@ Future<void> showQrCodeViewer(BuildContext context, String content) =>
       builder: (context) => QrCodeViewer(content: content),
     );
 
+class InviteQrCode extends StatelessWidget {
+  const InviteQrCode(this.link, {this.color, super.key});
+
+  final String link;
+  final Color? color;
+
+  static const _pngDecoration = PrettyQrDecoration(
+    background: Colors.white,
+    quietZone: PrettyQrQuietZone.standard,
+    shape: PrettyQrSmoothSymbol(color: AppConfig.primaryColor, roundFactor: 1),
+  );
+
+  QrImage get _image => QrImage(
+    QrCode.fromData(data: link, errorCorrectLevel: QrErrorCorrectLevel.M),
+  );
+
+  Future<Uint8List?> toPng() async {
+    final png = await _image.toImageAsBytes(
+      size: 512,
+      decoration: _pngDecoration,
+    );
+    return png?.buffer.asUint8List();
+  }
+
+  @override
+  Widget build(BuildContext context) => PrettyQrView(
+    qrImage: _image,
+    decoration: PrettyQrDecoration(
+      shape: PrettyQrSmoothSymbol(
+        roundFactor: 1,
+        color: color ?? Theme.of(context).colorScheme.primary,
+      ),
+    ),
+  );
+}
+
 class QrCodeViewer extends StatelessWidget {
   final String content;
 
   const QrCodeViewer({required this.content, super.key});
 
-  Future<void> _save(BuildContext context) async {
+  Future<void> _save(BuildContext context, InviteQrCode code) async {
     final imageResult = await showFutureLoadingDialog(
       context: context,
-      future: () {
-        final inviteLink = 'https://matrix.to/#/$content';
-        final image = QRImage(inviteLink, size: 256, radius: 1).generate();
-        return compute(encodePng, image);
-      },
+      future: code.toPng,
     );
     final bytes = imageResult.result;
     if (bytes == null) return;
     if (!context.mounted) return;
 
-    MatrixImageFile(
+    await MatrixImageFile(
       bytes: bytes,
-      name: 'QR_Code_$content.png',
+      name: '5S_Chat_QR.png',
       mimeType: 'image/png',
     ).save(context);
   }
@@ -52,7 +84,10 @@ class QrCodeViewer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final inviteLink = 'https://matrix.to/#/$content';
+    final code = InviteQrCode(
+      ChatInvite.url(content),
+      color: theme.colorScheme.onSurface,
+    );
     return Scaffold(
       backgroundColor: Colors.black.withAlpha(128),
       extendBodyBehindAppBar: true,
@@ -74,7 +109,7 @@ class QrCodeViewer extends StatelessWidget {
               backgroundColor: Colors.black.withAlpha(128),
             ),
             icon: Icon(Icons.adaptive.share_outlined),
-            onPressed: () => FluffyShare.share(inviteLink, context),
+            onPressed: () => FluffyShare.share(code.link, context),
             color: Colors.white,
             tooltip: L10n.of(context).share,
           ),
@@ -84,7 +119,7 @@ class QrCodeViewer extends StatelessWidget {
               backgroundColor: Colors.black.withAlpha(128),
             ),
             icon: const Icon(Icons.download_outlined),
-            onPressed: () => _save(context),
+            onPressed: () => _save(context, code),
             color: Colors.white,
             tooltip: L10n.of(context).downloadFile,
           ),
@@ -114,15 +149,7 @@ class QrCodeViewer extends StatelessWidget {
                     constraints: const BoxConstraints(
                       maxWidth: FluffyThemes.columnWidth,
                     ),
-                    child: PrettyQrView.data(
-                      data: inviteLink,
-                      decoration: PrettyQrDecoration(
-                        shape: PrettyQrSmoothSymbol(
-                          roundFactor: 1,
-                          color: theme.colorScheme.onSurface,
-                        ),
-                      ),
-                    ),
+                    child: code,
                   ),
                   const SizedBox(height: 8.0),
                   SelectableText(

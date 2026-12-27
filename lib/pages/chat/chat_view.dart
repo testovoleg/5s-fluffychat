@@ -17,7 +17,6 @@ import 'package:fluffychat/pages/chat/pinned_events.dart';
 import 'package:fluffychat/pages/chat/reply_display.dart';
 import 'package:fluffychat/utils/account_config.dart';
 import 'package:fluffychat/utils/localized_exception_extension.dart';
-import 'package:fluffychat/widgets/chat_settings_popup_menu.dart';
 import 'package:fluffychat/widgets/future_loading_dialog.dart';
 import 'package:fluffychat/widgets/matrix.dart';
 import 'package:fluffychat/widgets/mxc_image.dart';
@@ -27,8 +26,6 @@ import 'package:matrix/matrix.dart';
 import '../../utils/stream_extension.dart';
 import 'chat_emoji_picker.dart';
 import 'chat_input_row.dart';
-
-enum _EventContextAction { info, report }
 
 class ChatView extends StatelessWidget {
   final ChatController controller;
@@ -74,6 +71,19 @@ class ChatView extends StatelessWidget {
           builder: (BuildContext context, snapshot) {
             var appbarBottomHeight = 0.0;
             final activeThreadId = controller.activeThreadId;
+            final singleSelected = controller.selectedEvents.length == 1;
+            final canReplyInThread =
+                singleSelected &&
+                activeThreadId == null &&
+                controller.room.canSendDefaultMessages;
+            final compactSelection = MediaQuery.sizeOf(context).width < 390;
+            final threadInMenu = compactSelection && canReplyInThread;
+            final canPin = singleSelected && controller.canPinSelectedEvents;
+            final canSave = singleSelected && controller.canSaveSelectedEvent;
+
+            void replyInThread() => controller.enterThread(
+              controller.selectedEvents.single.eventId,
+            );
             if (activeThreadId != null) {
               appbarBottomHeight += ChatAppBarListTile.fixedHeight;
             }
@@ -121,7 +131,10 @@ class ChatView extends StatelessWidget {
                     : FluffyThemes.isColumnMode(context)
                     ? null
                     : const Center(child: BackButton()),
-                titleSpacing: FluffyThemes.isColumnMode(context) ? 24 : 0,
+                titleSpacing:
+                    FluffyThemes.isColumnMode(context) && !controller.selectMode
+                    ? 24
+                    : 0,
                 title: ChatAppBarTitle(controller),
                 actions: [
                   if (controller.selectMode) ...[
@@ -131,15 +144,11 @@ class ChatView extends StatelessWidget {
                         tooltip: L10n.of(context).edit,
                         onPressed: controller.editSelectedEventAction,
                       ),
-                    if (controller.selectedEvents.length == 1 &&
-                        controller.activeThreadId == null &&
-                        controller.room.canSendDefaultMessages)
+                    if (canReplyInThread && !threadInMenu)
                       IconButton(
                         icon: const Icon(Icons.message_outlined),
                         tooltip: L10n.of(context).replyInThread,
-                        onPressed: () => controller.enterThread(
-                          controller.selectedEvents.single.eventId,
-                        ),
+                        onPressed: replyInThread,
                       ),
                     IconButton(
                       icon: const Icon(Icons.copy_outlined),
@@ -152,25 +161,35 @@ class ChatView extends StatelessWidget {
                         tooltip: L10n.of(context).redactMessage,
                         onPressed: controller.redactEventsAction,
                       ),
-                    if (controller.selectedEvents.length == 1)
-                      PopupMenuButton<_EventContextAction>(
-                        useRootNavigator: true,
-                        onSelected: (action) {
-                          switch (action) {
-                            case _EventContextAction.info:
-                              controller.showEventInfo();
-                              controller.clearSelectedEvents();
-                              break;
-                            case _EventContextAction.report:
-                              controller.reportEventAction();
-                              break;
-                          }
+                    if (singleSelected)
+                      IconButton(
+                        icon: const Icon(Icons.info_outlined),
+                        tooltip: L10n.of(context).messageInfo,
+                        onPressed: () {
+                          controller.showEventInfo();
+                          controller.clearSelectedEvents();
                         },
+                      ),
+                    if (threadInMenu || canPin || canSave)
+                      PopupMenuButton<void>(
+                        useRootNavigator: true,
                         itemBuilder: (context) => [
-                          if (controller.canPinSelectedEvents)
+                          if (threadInMenu)
+                            PopupMenuItem(
+                              onTap: replyInThread,
+                              child: Row(
+                                children: [
+                                  const Icon(Icons.message_outlined),
+                                  const SizedBox(width: 12),
+                                  Flexible(
+                                    child: Text(L10n.of(context).replyInThread),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (canPin)
                             PopupMenuItem(
                               onTap: controller.pinEvent,
-                              value: null,
                               child: Row(
                                 mainAxisSize: .min,
                                 children: [
@@ -180,11 +199,10 @@ class ChatView extends StatelessWidget {
                                 ],
                               ),
                             ),
-                          if (controller.canSaveSelectedEvent)
+                          if (canSave)
                             PopupMenuItem(
                               onTap: () =>
                                   controller.saveSelectedEvent(context),
-                              value: null,
                               child: Row(
                                 mainAxisSize: .min,
                                 children: [
@@ -194,44 +212,16 @@ class ChatView extends StatelessWidget {
                                 ],
                               ),
                             ),
-                          PopupMenuItem(
-                            value: _EventContextAction.info,
-                            child: Row(
-                              mainAxisSize: .min,
-                              children: [
-                                const Icon(Icons.info_outlined),
-                                const SizedBox(width: 12),
-                                Text(L10n.of(context).messageInfo),
-                              ],
-                            ),
-                          ),
-                          if (controller.selectedEvents.single.status.isSent)
-                            PopupMenuItem(
-                              value: _EventContextAction.report,
-                              child: Row(
-                                mainAxisSize: .min,
-                                children: [
-                                  const Icon(
-                                    Icons.shield_outlined,
-                                    color: Colors.red,
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Text(L10n.of(context).reportMessage),
-                                ],
-                              ),
-                            ),
                         ],
                       ),
-                  ] else if (!controller.room.isArchived) ...[
-                    if ((AppSettings.experimentalVoip.value &&
-                        controller.room.isDirectChat))
-                      IconButton(
-                        onPressed: controller.onPhoneButtonTap,
-                        icon: const Icon(Icons.call_outlined),
-                        tooltip: L10n.of(context).placeCall,
-                      ),
-                    ChatSettingsPopupMenu(controller.room, true),
-                  ],
+                  ] else if (!controller.room.isArchived &&
+                      AppSettings.experimentalVoip.value &&
+                      controller.room.isDirectChat)
+                    IconButton(
+                      onPressed: controller.onPhoneButtonTap,
+                      icon: const Icon(Icons.call_outlined),
+                      tooltip: L10n.of(context).placeCall,
+                    ),
                 ],
                 bottom: PreferredSize(
                   preferredSize: Size.fromHeight(appbarBottomHeight),

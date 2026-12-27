@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:fluffychat/pages/chat_search/chat_search_view.dart';
+import 'package:fluffychat/utils/five_s_room.dart';
 import 'package:fluffychat/widgets/matrix.dart';
 import 'package:flutter/material.dart';
 import 'package:matrix/matrix.dart';
@@ -33,8 +34,12 @@ class ChatSearchController extends State<ChatSearchPage>
   bool isLoading = false;
   DateTime? searchedUntil;
 
+  int _searchVersion = 0;
+
   void restartSearch() {
+    final version = ++_searchVersion;
     setState(() {
+      isLoading = false;
       messages.clear();
       images.clear();
       files.clear();
@@ -43,11 +48,12 @@ class ChatSearchController extends State<ChatSearchPage>
       messagesEndReached = imagesEndReached = filesEndReached = false;
     });
     WidgetsBinding.instance.addPostFrameCallback((timeStamp) {
-      startSearch();
+      if (mounted && version == _searchVersion) startSearch();
     });
   }
 
   Future<void> startSearch() async {
+    final version = _searchVersion;
     switch (tabController.index) {
       case 0:
         final searchQuery = searchController.text.trim();
@@ -59,9 +65,12 @@ class ChatSearchController extends State<ChatSearchPage>
           searchTerm: searchController.text.trim(),
           nextBatch: messagesNextBatch,
         );
+        if (!mounted || version != _searchVersion) return;
         setState(() {
           isLoading = false;
-          messages.addAll(result.events);
+          messages.addAll(
+            result.events.where((event) => !event.isRoomUpdateCommand),
+          );
           messagesNextBatch = result.nextBatch;
           messagesEndReached = result.nextBatch == null;
           searchedUntil = result.searchedUntil;
@@ -78,6 +87,7 @@ class ChatSearchController extends State<ChatSearchPage>
           }.contains(event.messageType),
           nextBatch: imagesNextBatch,
         );
+        if (!mounted || version != _searchVersion) return;
         setState(() {
           isLoading = false;
           images.addAll(result.events);
@@ -97,6 +107,7 @@ class ChatSearchController extends State<ChatSearchPage>
                   !event.content.containsKey('org.matrix.msc3245.voice')),
           nextBatch: filesNextBatch,
         );
+        if (!mounted || version != _searchVersion) return;
         setState(() {
           isLoading = false;
           files.addAll(result.events);
@@ -110,17 +121,13 @@ class ChatSearchController extends State<ChatSearchPage>
     }
   }
 
+  int _selectedTab = 0;
+
   void _onTabChanged() {
-    switch (tabController.index) {
-      case 1:
-      case 2:
-        startSearch();
-        break;
-      case 0:
-      default:
-        restartSearch();
-        break;
-    }
+    // TabController notifies both when a transition starts and when it ends.
+    if (tabController.index == _selectedTab) return;
+    _selectedTab = tabController.index;
+    restartSearch();
   }
 
   @override

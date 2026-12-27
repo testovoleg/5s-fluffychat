@@ -10,15 +10,16 @@ import 'package:fluffychat/pages/settings_notifications/push_rule_extensions.dar
 import 'package:fluffychat/utils/background_push.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
 import 'package:fluffychat/utils/push_helper.dart';
+import 'package:fluffychat/utils/sender_mute.dart';
 import 'package:fluffychat/widgets/layouts/max_width_body.dart';
 import 'package:fluffychat/widgets/settings_switch_list_tile.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:matrix/matrix.dart';
 import 'package:unifiedpush/unifiedpush.dart';
 import 'package:unifiedpush_ui/unifiedpush_ui.dart';
 
-import '../../utils/localized_exception_extension.dart';
 import '../../widgets/matrix.dart';
 import 'settings_notifications.dart';
 
@@ -29,17 +30,6 @@ class SettingsNotificationsView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final pushRules = Matrix.of(context).client.globalPushRules;
-    final pushCategories = [
-      if (pushRules?.override?.isNotEmpty ?? false)
-        (rules: pushRules?.override ?? [], kind: PushRuleKind.override),
-      if (pushRules?.content?.isNotEmpty ?? false)
-        (rules: pushRules?.content ?? [], kind: PushRuleKind.content),
-      if (pushRules?.sender?.isNotEmpty ?? false)
-        (rules: pushRules?.sender ?? [], kind: PushRuleKind.sender),
-      if (pushRules?.underride?.isNotEmpty ?? false)
-        (rules: pushRules?.underride ?? [], kind: PushRuleKind.underride),
-    ];
     final pushService = Matrix.of(context).backgroundPush;
     return Scaffold(
       appBar: AppBar(
@@ -57,6 +47,44 @@ class SettingsNotificationsView extends StatelessWidget {
                 false,
           ),
           builder: (BuildContext context, _) {
+            final client = Matrix.of(context).client;
+            final pushRules = client.globalPushRules;
+            final masterRule = pushRules?.override
+                ?.where((rule) => rule.ruleId == '.m.rule.master')
+                .firstOrNull;
+            final generalRules = pushRules?.override?.where(
+              (rule) =>
+                  SenderMute.sender(rule) == null &&
+                  rule.ruleId != '.m.rule.master' &&
+                  rule.ruleId != '.m.rule.is_room_mention' &&
+                  rule.ruleId != '.m.rule.roomnotif' &&
+                  rule.ruleId != '.m.rule.room.server_acl' &&
+                  rule.ruleId != '.m.rule.room_server_acl' &&
+                  rule.ruleId != '.m.rule.suppress_edits',
+            );
+            final pushCategories = [
+              if (generalRules != null && generalRules.isNotEmpty)
+                (rules: generalRules, kind: PushRuleKind.override),
+              if (pushRules?.content?.isNotEmpty ?? false)
+                (rules: pushRules?.content ?? [], kind: PushRuleKind.content),
+              if (pushRules?.sender?.isNotEmpty ?? false)
+                (rules: pushRules?.sender ?? [], kind: PushRuleKind.sender),
+            ];
+
+            Widget ruleTile(PushRuleKind kind, PushRule rule) => ListTile(
+              title: Text(rule.getPushRuleName(L10n.of(context))),
+              subtitle: Text(rule.getPushRuleDescription(L10n.of(context))),
+              trailing: Switch.adaptive(
+                value: rule.enabled,
+                onChanged: controller.isLoading
+                    ? null
+                    : rule.ruleId != '.m.rule.master' &&
+                          Matrix.of(context).client.allPushNotificationsMuted
+                    ? null
+                    : (_) => controller.togglePushRule(kind, rule),
+              ),
+            );
+
             final theme = Theme.of(context);
             final lastReceivedPush =
                 lastReceivedPushNotification[Matrix.of(
@@ -65,6 +93,8 @@ class SettingsNotificationsView extends StatelessWidget {
             return SelectionArea(
               child: Column(
                 children: [
+                  if (masterRule != null)
+                    ruleTile(PushRuleKind.override, masterRule),
                   if (kDebugMode && lastReceivedPush != null)
                     ListTile(
                       title: Text('Last received push notification'),
@@ -75,75 +105,35 @@ class SettingsNotificationsView extends StatelessWidget {
                       title: L10n.of(context).playSoundOnNotification,
                       setting: AppSettings.webNotificationSound,
                     ),
+                  ListTile(
+                    trailing: const Icon(Icons.chevron_right_outlined),
+                    title: Text(L10n.of(context).mutedUsers),
+                    subtitle: Text(
+                      L10n.of(
+                        context,
+                      ).mutedUsersCount(SenderMute.users(client).length),
+                    ),
+                    onTap: () =>
+                        context.go('/rooms/settings/notifications/muted-users'),
+                  ),
                   if (pushRules != null)
                     for (final category in pushCategories) ...[
-                      ListTile(
-                        title: Text(
-                          category.kind.localized(L10n.of(context)),
-                          style: TextStyle(
-                            color: theme.colorScheme.secondary,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      for (final rule in category.rules)
+                      if (category.kind != PushRuleKind.override)
                         ListTile(
-                          title: Text(rule.getPushRuleName(L10n.of(context))),
-                          subtitle: Text.rich(
-                            TextSpan(
-                              children: [
-                                TextSpan(
-                                  text: rule.getPushRuleDescription(
-                                    L10n.of(context),
-                                  ),
-                                ),
-                                const TextSpan(text: ' '),
-                                WidgetSpan(
-                                  child: InkWell(
-                                    onTap: () => controller.editPushRule(
-                                      rule,
-                                      category.kind,
-                                    ),
-                                    child: Text(
-                                      L10n.of(context).more,
-                                      style: TextStyle(
-                                        color: theme.colorScheme.primary,
-                                        decoration: TextDecoration.underline,
-                                        decorationColor:
-                                            theme.colorScheme.primary,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ],
+                          title: Text(
+                            category.kind.localized(L10n.of(context)),
+                            style: TextStyle(
+                              color: theme.colorScheme.secondary,
+                              fontWeight: FontWeight.bold,
                             ),
                           ),
-                          trailing: Switch.adaptive(
-                            value: rule.enabled,
-                            onChanged: controller.isLoading
-                                ? null
-                                : rule.ruleId != '.m.rule.master' &&
-                                      Matrix.of(
-                                        context,
-                                      ).client.allPushNotificationsMuted
-                                ? null
-                                : (_) => controller.togglePushRule(
-                                    category.kind,
-                                    rule,
-                                  ),
-                          ),
                         ),
-                      Divider(color: theme.dividerColor),
+                      for (final rule in category.rules)
+                        ruleTile(category.kind, rule),
+                      if (category != pushCategories.last ||
+                          PlatformInfos.isAndroid)
+                        Divider(color: theme.dividerColor),
                     ],
-
-                  if (pushService?.firebaseEnabled != true)
-                    ListTile(
-                      title: Text(L10n.of(context).buildDoesNotSupportFirebase),
-                      leading: Icon(
-                        Icons.close,
-                        color: theme.colorScheme.error,
-                      ),
-                    ),
                   if (PlatformInfos.isAndroid)
                     FutureBuilder(
                       future: UnifiedPush.getDistributors(),
@@ -192,57 +182,6 @@ class SettingsNotificationsView extends StatelessWidget {
                         );
                       },
                     ),
-                  ListTile(
-                    title: Text(
-                      L10n.of(context).devices,
-                      style: TextStyle(
-                        color: theme.colorScheme.secondary,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ),
-                  FutureBuilder<List<Pusher>?>(
-                    future: controller.pusherFuture ??= Matrix.of(
-                      context,
-                    ).client.getPushers(),
-                    builder: (context, snapshot) {
-                      if (snapshot.hasError) {
-                        Center(
-                          child: Text(
-                            snapshot.error!.toLocalizedString(context),
-                          ),
-                        );
-                      }
-                      if (snapshot.connectionState != ConnectionState.done) {
-                        const Center(
-                          child: CircularProgressIndicator.adaptive(
-                            strokeWidth: 2,
-                          ),
-                        );
-                      }
-                      final pushers = snapshot.data ?? [];
-                      if (pushers.isEmpty) {
-                        return Center(
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 16.0),
-                            child: Text(L10n.of(context).noOtherDevicesFound),
-                          ),
-                        );
-                      }
-                      return SelectionArea(
-                        child: ListView.builder(
-                          physics: const NeverScrollableScrollPhysics(),
-                          shrinkWrap: true,
-                          itemCount: pushers.length,
-                          itemBuilder: (_, i) => ListTile(
-                            title: Text(pushers[i].appId),
-                            subtitle: Text(pushers[i].data.url.toString()),
-                            onTap: () => controller.onPusherTap(pushers[i]),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
                 ],
               ),
             );

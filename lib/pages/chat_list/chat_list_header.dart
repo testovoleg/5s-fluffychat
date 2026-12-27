@@ -7,6 +7,7 @@ import 'package:fluffychat/config/setting_keys.dart';
 import 'package:fluffychat/config/themes.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/chat_list/chat_list.dart';
+import 'package:fluffychat/pages/chat_list/chat_list_toolbar.dart';
 import 'package:fluffychat/pages/chat_list/client_chooser_button.dart';
 import 'package:fluffychat/utils/sync_status_localization.dart';
 import 'package:flutter/material.dart';
@@ -14,29 +15,23 @@ import 'package:matrix/matrix.dart';
 
 import '../../widgets/matrix.dart';
 
-class ChatListHeader extends StatelessWidget implements PreferredSizeWidget {
+class ChatListHeader extends StatelessWidget {
   final ChatListController controller;
-  final bool globalSearch;
 
-  const ChatListHeader({
-    super.key,
-    required this.controller,
-    this.globalSearch = true,
-  });
+  const ChatListHeader({super.key, required this.controller});
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final client = Matrix.of(context).client;
 
-    return SliverAppBar(
-      floating: true,
-      toolbarHeight: 72,
-      pinned: FluffyThemes.isColumnMode(context),
-      scrolledUnderElevation: 0,
-      backgroundColor: Colors.transparent,
-      automaticallyImplyLeading: false,
-      title: StreamBuilder(
+    final compact = !FluffyThemes.isColumnMode(context);
+    return ChatListToolbar(
+      profileButton: controller.isSearchMode
+          ? null
+          : ClientChooserButton(controller),
+      pinOnDesktop: true,
+      searchBuilder: (suffixIcon) => StreamBuilder(
         stream: client.onSyncStatus.stream,
         builder: (context, snapshot) {
           final status =
@@ -50,8 +45,7 @@ class ChatListHeader extends StatelessWidget implements PreferredSizeWidget {
             controller: controller.searchController,
             focusNode: controller.searchFocusNode,
             textInputAction: TextInputAction.search,
-            onChanged: (text) =>
-                controller.onSearchEnter(text, globalSearch: globalSearch),
+            onChanged: controller.onSearchEnter,
             style: theme.textTheme.bodyLarge?.copyWith(
               color: theme.colorScheme.onSurface,
             ),
@@ -76,7 +70,9 @@ class ChatListHeader extends StatelessWidget implements PreferredSizeWidget {
                 vertical: 10,
               ),
               hintText: hide
-                  ? L10n.of(context).searchChatsRooms
+                  ? (compact
+                        ? L10n.of(context).search
+                        : L10n.of(context).searchChatsRooms)
                   : status.calcLocalizedString(context),
               hintStyle: TextStyle(
                 color: theme.colorScheme.onSurfaceVariant,
@@ -90,7 +86,7 @@ class ChatListHeader extends StatelessWidget implements PreferredSizeWidget {
                             onPressed: controller.cancelSearch,
                             color: theme.colorScheme.onSurfaceVariant,
                           )
-                        : FluffyThemes.isColumnMode(context) ||
+                        : !compact ||
                               (controller.spaces.isEmpty &&
                                   !AppSettings.displayNavigationRail.value)
                         ? IconButton(
@@ -119,43 +115,11 @@ class ChatListHeader extends StatelessWidget implements PreferredSizeWidget {
                         ),
                       ),
                     ),
-              suffixIcon: controller.isSearchMode && globalSearch
-                  ? controller.isSearching
-                        ? const Padding(
-                            padding: EdgeInsets.symmetric(
-                              vertical: 10.0,
-                              horizontal: 12,
-                            ),
-                            child: SizedBox.square(
-                              dimension: 24,
-                              child: CircularProgressIndicator.adaptive(
-                                strokeWidth: 2,
-                              ),
-                            ),
-                          )
-                        : TextButton.icon(
-                            onPressed: controller.setServer,
-                            style: TextButton.styleFrom(
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(99),
-                              ),
-                              textStyle: const TextStyle(fontSize: 12),
-                            ),
-                            icon: const Icon(Icons.edit_outlined, size: 16),
-                            label: Text(
-                              controller.searchServer ??
-                                  Matrix.of(context).client.homeserver!.host,
-                              maxLines: 2,
-                            ),
-                          )
-                  : SizedBox(width: 0, child: ClientChooserButton(controller)),
+              suffixIcon: suffixIcon,
             ),
           );
         },
       ),
     );
   }
-
-  @override
-  Size get preferredSize => const Size.fromHeight(56);
 }

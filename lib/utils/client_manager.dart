@@ -8,6 +8,7 @@ import 'package:fluffychat/config/setting_keys.dart';
 import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/utils/custom_http_client.dart';
 import 'package:fluffychat/utils/custom_image_resizer.dart';
+import 'package:fluffychat/utils/five_s_room.dart';
 import 'package:fluffychat/utils/init_with_restore.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
 import 'package:flutter/foundation.dart';
@@ -106,6 +107,16 @@ abstract class ClientManager {
           vodozemacInit: () => vod.init(wasmPath: './assets/assets/vodozemac/'),
         );
 
+  // Old m.lowpriority tags can remain on the server. Only invitations and
+  // pins take precedence over recent activity in the chat list.
+  static int compareRooms(Room a, Room b) {
+    final aInvited = a.membership == Membership.invite;
+    final bInvited = b.membership == Membership.invite;
+    if (aInvited != bInvited) return aInvited ? -1 : 1;
+    if (a.isFavourite != b.isFavourite) return a.isFavourite ? -1 : 1;
+    return b.latestEventReceivedTime.compareTo(a.latestEventReceivedTime);
+  }
+
   static Future<Client> createClient(
     String clientName,
     SharedPreferences store,
@@ -116,12 +127,14 @@ abstract class ClientManager {
     return Client(
       clientName,
       httpClient: CustomHttpClient.createHTTPClient(),
+      customRoomSorter: compareRooms,
       verificationMethods: {
         KeyVerificationMethod.numbers,
         if (kIsWeb || PlatformInfos.isMobile || PlatformInfos.isLinux)
           KeyVerificationMethod.emoji,
       },
       importantStateEvents: <String>{
+        fiveSInternalEvent,
         // To make room emotes work
         'im.ponies.room_emotes',
       },

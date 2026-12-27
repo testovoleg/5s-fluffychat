@@ -10,6 +10,7 @@ import 'package:fluffychat/l10n/l10n.dart';
 import 'package:fluffychat/pages/new_private_chat/new_private_chat_view.dart';
 import 'package:fluffychat/pages/new_private_chat/qr_scanner_modal.dart';
 import 'package:fluffychat/utils/adaptive_bottom_sheet.dart';
+import 'package:fluffychat/utils/five_s_room.dart';
 import 'package:fluffychat/utils/fluffy_share.dart';
 import 'package:fluffychat/utils/platform_infos.dart';
 import 'package:fluffychat/utils/url_launcher.dart';
@@ -22,7 +23,8 @@ import '../../widgets/adaptive_dialogs/user_dialog.dart';
 
 class NewPrivateChat extends StatefulWidget {
   final String? deeplink;
-  const NewPrivateChat({super.key, required this.deeplink});
+  final String? spaceId;
+  const NewPrivateChat({super.key, required this.deeplink, this.spaceId});
 
   @override
   NewPrivateChatController createState() => NewPrivateChatController();
@@ -43,8 +45,9 @@ class NewPrivateChatController extends State<NewPrivateChat> {
     super.initState();
 
     final deeplink = widget.deeplink;
-    if (deeplink != null) {
+    if (deeplink != null && deeplink.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
         UrlLauncher(context, deeplink).openMatrixToUrl();
       });
     }
@@ -83,6 +86,18 @@ class NewPrivateChatController extends State<NewPrivateChat> {
     return profiles;
   }
 
+  Room? get _companySpace {
+    final id = widget.spaceId;
+    if (id == null) return null;
+    final space = Matrix.of(context).client.getRoomById(id);
+    if (space == null ||
+        !space.isCompanySpace ||
+        space.membership != Membership.join) {
+      return null;
+    }
+    return space;
+  }
+
   void inviteAction() => FluffyShare.shareInviteLink(context);
 
   Future<void> openScannerAction() async {
@@ -102,7 +117,8 @@ class NewPrivateChatController extends State<NewPrivateChat> {
     await showAdaptiveBottomSheet(
       context: context,
       builder: (_) => QrScannerModal(
-        onScan: (link) => UrlLauncher(context, link).openMatrixToUrl(),
+        onScan: (link) =>
+            UrlLauncher(context, link).openMatrixToUrl(space: _companySpace),
       ),
     );
   }
@@ -120,7 +136,7 @@ class NewPrivateChatController extends State<NewPrivateChat> {
   }
 
   void openUserModal(Profile profile) =>
-      UserDialog.show(context: context, profile: profile);
+      UserDialog.show(context: context, profile: profile, space: _companySpace);
 
   @override
   void dispose() {

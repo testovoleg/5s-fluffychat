@@ -4,6 +4,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import 'package:fluffychat/l10n/l10n.dart';
+import 'package:fluffychat/utils/sender_mute.dart';
 import 'package:fluffychat/widgets/future_loading_dialog.dart';
 import 'package:fluffychat/widgets/layouts/max_width_body.dart';
 import 'package:flutter/material.dart';
@@ -24,7 +25,7 @@ class SettingsIgnoreListView extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         leading: const Center(child: BackButton()),
-        title: Text(L10n.of(context).blockedUsers),
+        title: Text(L10n.of(context).mutedUsers),
       ),
       body: MaxWidthBody(
         withScrolling: false,
@@ -32,7 +33,7 @@ class SettingsIgnoreListView extends StatelessWidget {
           stream: client.onSync.stream.where(
             (syncUpdate) =>
                 syncUpdate.accountData?.any(
-                  (accountData) => accountData.type == 'm.ignored_user_list',
+                  (accountData) => accountData.type == 'm.push_rules',
                 ) ??
                 false,
           ),
@@ -40,6 +41,7 @@ class SettingsIgnoreListView extends StatelessWidget {
             if (client.prevBatch == null) {
               return const Center(child: CircularProgressIndicator.adaptive());
             }
+            final muted = SenderMute.users(client);
             return Column(
               mainAxisSize: .min,
               children: [
@@ -52,23 +54,23 @@ class SettingsIgnoreListView extends StatelessWidget {
                         controller: controller.controller,
                         autocorrect: false,
                         textInputAction: TextInputAction.done,
-                        onSubmitted: (_) => controller.ignoreUser(context),
+                        onSubmitted: (_) => controller.muteUser(),
                         decoration: InputDecoration(
                           errorText: controller.errorText,
-                          hintText: '@bad_guy:domain.abc',
+                          hintText: '@name:m.5systems.ru',
                           floatingLabelBehavior: FloatingLabelBehavior.always,
-                          labelText: L10n.of(context).blockUsername,
+                          labelText: L10n.of(context).userToMute,
                           suffixIcon: IconButton(
-                            tooltip: L10n.of(context).block,
+                            tooltip: L10n.of(context).mute,
                             icon: const Icon(Icons.add),
-                            onPressed: () => controller.ignoreUser(context),
+                            onPressed: controller.muteUser,
                           ),
                         ),
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        L10n.of(context).blockListDescription,
-                        style: const TextStyle(color: Colors.orange),
+                        L10n.of(context).senderMuteDescription,
+                        style: theme.textTheme.bodyMedium,
                       ),
                     ],
                   ),
@@ -76,16 +78,15 @@ class SettingsIgnoreListView extends StatelessWidget {
                 Divider(color: theme.dividerColor),
                 Expanded(
                   child: ListView.builder(
-                    itemCount: client.ignoredUsers.length,
+                    itemCount: muted.length,
                     itemBuilder: (c, i) => ListTile(
-                      title: Text(client.ignoredUsers[i]),
+                      title: Text(muted[i]),
                       trailing: IconButton(
-                        tooltip: L10n.of(context).delete,
-                        icon: const Icon(Icons.delete_outlined),
+                        tooltip: L10n.of(context).unmuteUser,
+                        icon: const Icon(Icons.notifications_active_outlined),
                         onPressed: () => showFutureLoadingDialog(
                           context: context,
-                          future: () =>
-                              client.unignoreUser(client.ignoredUsers[i]),
+                          future: () => SenderMute.set(client, muted[i], false),
                         ),
                       ),
                     ),

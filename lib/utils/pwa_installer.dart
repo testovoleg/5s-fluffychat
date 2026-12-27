@@ -12,9 +12,33 @@ import 'pwa_installer_stub.dart'
 abstract final class PwaInstaller {
   static final ValueNotifier<bool> canInstall = impl.canInstall;
 
-  static void init() => impl.init();
+  static final showOffer = ValueNotifier(false);
+  static bool _dismissed = false;
+
+  static bool _initialized = false;
+
+  static void init() {
+    if (_initialized) return;
+    _initialized = true;
+    canInstall.addListener(_refreshOffer);
+    impl.init();
+    _refreshOffer();
+  }
+
+  static void _refreshOffer() {
+    showOffer.value = canInstall.value && !_dismissed && !impl.offerDismissed;
+  }
+
+  static void dismissOffer() {
+    _dismissed = true;
+    showOffer.value = false;
+    impl.rememberDismissal();
+  }
 
   static bool get isInstalled => impl.isInstalled;
 
-  static Future<void> promptInstall() => impl.promptInstall();
+  static Future<void> promptInstall() {
+    dismissOffer();
+    return impl.promptInstall();
+  }
 }

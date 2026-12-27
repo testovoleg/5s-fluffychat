@@ -3,6 +3,8 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import 'dart:async';
+
 import 'package:emoji_picker_flutter/emoji_picker_flutter.dart';
 import 'package:fluffychat/config/app_config.dart';
 import 'package:fluffychat/config/setting_keys.dart';
@@ -13,14 +15,15 @@ import 'package:fluffychat/widgets/mxc_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart';
-import 'package:slugify/slugify.dart';
 
 import '../../widgets/avatar.dart';
 import '../../widgets/matrix.dart';
 import 'command_hints.dart';
+import 'mention_suggestions.dart';
 
 class InputBar extends StatelessWidget {
   final Room room;
+  final MentionSuggestions mentions;
   final int? minLines;
   final int? maxLines;
   final TextInputType? keyboardType;
@@ -37,6 +40,7 @@ class InputBar extends StatelessWidget {
 
   const InputBar({
     required this.room,
+    required this.mentions,
     this.minLines,
     this.maxLines,
     this.keyboardType,
@@ -53,7 +57,9 @@ class InputBar extends StatelessWidget {
     super.key,
   });
 
-  List<Map<String, String?>> getSuggestions(TextEditingValue text) {
+  FutureOr<Iterable<Map<String, String?>>> getSuggestions(
+    TextEditingValue text,
+  ) {
     if (text.selection.baseOffset != text.selection.extentOffset ||
         text.selection.baseOffset < 0) {
       return []; // no entries if there is selected text
@@ -155,28 +161,14 @@ class InputBar extends StatelessWidget {
         }
       }
     }
-    final userMatch = RegExp(r'(?:\s|^)@([-\w]+)$').firstMatch(searchText);
-    if (userMatch != null) {
-      final userSearch = userMatch[1]!.toLowerCase();
-      for (final user in room.getParticipants()) {
-        if ((user.displayName != null &&
-                (user.displayName!.toLowerCase().contains(userSearch) ||
-                    slugify(
-                      user.displayName!.toLowerCase(),
-                    ).contains(userSearch))) ||
-            user.id.localpart!.toLowerCase().contains(userSearch)) {
-          ret.add({
-            'type': 'user',
-            'mxid': user.id,
-            'mention': user.mention,
-            'displayname': user.displayName,
-            'avatar_url': user.avatarUrl?.toString(),
-          });
-        }
-        if (ret.length > maxResults) {
-          break;
-        }
-      }
+    final query = MentionSuggestions.query(searchText);
+    if (query != null) {
+      final suffix = text.text.substring(text.selection.start);
+      final prefix = searchText.substring(
+        0,
+        searchText.length - query.length - 1,
+      );
+      return mentions.options(room, query, prefix, suffix);
     }
     final roomMatch = RegExp(r'(?:\s|^)#([-\w]+)$').firstMatch(searchText);
     if (roomMatch != null) {
@@ -302,24 +294,45 @@ class InputBar extends StatelessWidget {
       );
     }
     if (suggestion['type'] == 'user' || suggestion['type'] == 'room') {
-      final url = Uri.parse(suggestion['avatar_url'] ?? '');
+      final url = Uri.tryParse(suggestion['avatar_url'] ?? '');
+      final name =
+          suggestion['type'] == 'user' &&
+              (suggestion['displayname'] ?? '').isEmpty
+          ? L10n.of(context).participant
+          : suggestion['displayname'] ?? suggestion['mxid']!;
       return ListTile(
-        onTap: () => onSelected(suggestion),
-        leading: Avatar(
-          mxContent: url,
-          name:
-              suggestion.tryGet<String>('displayname') ??
-              suggestion.tryGet<String>('mxid'),
-          size: size,
-          client: client,
-        ),
-        title: Text(suggestion['displayname'] ?? suggestion['mxid']!),
+        onTap: suggestion['type'] == 'user'
+            ? () => selectMention(suggestion)
+            : () => onSelected(suggestion),
+        leading: Avatar(mxContent: url, name: name, size: size, client: client),
+        title: Text(name, maxLines: 2, overflow: TextOverflow.ellipsis),
       );
     }
     return const SizedBox.shrink();
   }
 
+  // A mention replaces only the word at the caret. Let Autocomplete see
+  // this edit so it clears stale options even when focus returns on web.
+  void selectMention(Map<String, String?> suggestion) {
+    final text = insertSuggestion(suggestion);
+    controller!.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(
+        offset: text.length - suggestion['suffix']!.length,
+      ),
+    );
+    onChanged?.call(text);
+    focusNode?.requestFocus();
+  }
+
   String insertSuggestion(Map<String, String?> suggestion) {
+    if (suggestion['type'] == 'user') {
+      final id = suggestion['mxid']!;
+      final mention = room.unsafeGetUserFromMemoryOrFallback(id).mention;
+      // A user named "room" must never trigger a room-wide notification.
+      final token = mention == '@room' ? id : mention;
+      return "${suggestion['prefix']}$token ${suggestion['suffix']}";
+    }
     final replaceText = controller!.text.substring(
       0,
       controller!.selection.baseOffset,
@@ -368,13 +381,6 @@ class InputBar extends StatelessWidget {
         (Match m) => '${m[1]}$insertText',
       );
     }
-    if (suggestion['type'] == 'user') {
-      insertText = '${suggestion['mention']!} ';
-      startText = replaceText.replaceAllMapped(
-        RegExp(r'(\s|^)(@[-\w]+)$'),
-        (Match m) => '${m[1]}$insertText',
-      );
-    }
     if (suggestion['type'] == 'room') {
       insertText = '${suggestion['mxid']!} ';
       startText = replaceText.replaceAllMapped(
@@ -389,8 +395,12 @@ class InputBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Autocomplete<Map<String, String?>>(
-      key: Key('chat_input_field'),
+    return RawAutocomplete<Map<String, String?>>(
+      key: mentions.autocompleteKey,
+      onSelected: (option) {
+        // Restore the caret before the original suffix, just like a tap.
+        if (option['type'] == 'user') selectMention(option);
+      },
       focusNode: focusNode,
       textEditingController: controller,
       optionsBuilder: getSuggestions,
@@ -399,6 +409,7 @@ class InputBar extends StatelessWidget {
           textScaler: TextScaler.linear(AppSettings.fontSizeFactor.value),
         ),
         child: TextField(
+          key: const Key('chat_input_field'),
           controller: controller,
           focusNode: focusNode,
           readOnly: readOnly,
@@ -450,19 +461,33 @@ class InputBar extends StatelessWidget {
       ),
       optionsViewBuilder: (c, onSelected, s) {
         final suggestions = s.toList();
+        final highlighted = AutocompleteHighlightedOption.of(c);
         return Material(
           elevation: theme.appBarTheme.scrolledUnderElevation ?? 4,
           shadowColor: theme.appBarTheme.shadowColor,
           borderRadius: BorderRadius.circular(AppConfig.borderRadius),
           clipBehavior: Clip.hardEdge,
-          child: ListView.builder(
-            shrinkWrap: true,
-            itemCount: suggestions.length,
-            itemBuilder: (context, i) => buildSuggestion(
-              c,
-              suggestions[i],
-              onSelected,
-              Matrix.of(context).client,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 280),
+            child: ListView.builder(
+              padding: EdgeInsets.zero,
+              shrinkWrap: true,
+              itemCount: suggestions.length,
+              itemBuilder: (context, i) {
+                final item = buildSuggestion(
+                  c,
+                  suggestions[i],
+                  onSelected,
+                  Matrix.of(context).client,
+                );
+                if (suggestions[i]['type'] != 'user' || i != highlighted) {
+                  return item;
+                }
+                return Ink(
+                  color: theme.colorScheme.secondaryContainer,
+                  child: item,
+                );
+              },
             ),
           ),
         );
