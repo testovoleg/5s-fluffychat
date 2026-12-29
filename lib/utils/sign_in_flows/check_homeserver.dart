@@ -59,7 +59,8 @@ Future<void> connectToHomeserverFlow(
     if (authMetadata != null && AppSettings.enableMatrixNativeOIDC.value) {
       await oidcLoginFlow(client, context, signUp);
     } else if (supportsSso) {
-      await ssoLoginFlow(client, context, signUp, loginFlows);
+      final signedIn = await ssoLoginFlow(client, context, signUp, loginFlows);
+      if (!signedIn) return;
     } else {
       if (signUp && regLink != null) {
         await launchUrlString(regLink);

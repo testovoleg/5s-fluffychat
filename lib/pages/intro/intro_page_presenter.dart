@@ -11,6 +11,7 @@ import 'package:fluffychat/pages/sign_in/view_model/model/public_homeserver_data
 import 'package:fluffychat/utils/localized_exception_extension.dart';
 import 'package:fluffychat/utils/matrix_sdk_extensions/oidc_session_json_extension.dart';
 import 'package:fluffychat/utils/sign_in_flows/check_homeserver.dart';
+import 'package:fluffychat/utils/sign_in_flows/sso_login.dart';
 import 'package:fluffychat/widgets/matrix.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -35,7 +36,26 @@ class _IntroPagePresenterState extends State<IntroPagePresenter> {
   void initState() {
     super.initState();
 
-    if (kIsWeb) _finishOidcLogin();
+    if (!kIsWeb) return;
+    if (hasSsoCallback) {
+      _finishSso();
+    } else {
+      _finishOidcLogin();
+    }
+  }
+
+  Future<void> _finishSso() async {
+    try {
+      final client = await Matrix.of(context).getLoginClient();
+      await finishSsoCallback(client);
+      if (mounted) context.go('/rooms');
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => isLoading = false);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(error.toLocalizedString(context))));
+    }
   }
 
   Future<void> _finishOidcLogin() async {
