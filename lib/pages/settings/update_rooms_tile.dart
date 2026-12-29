@@ -28,12 +28,22 @@ class _UpdateRoomsTileState extends State<UpdateRoomsTile> {
     final domain = userId?.domain;
     if (userId == null || domain == null) return null;
     final botId = '@chat-api:$domain';
-    final room = client.rooms.where((room) {
-      if (room.membership != Membership.join || room.isSpace) return false;
-      return room.isFileExchangeFor(botId) &&
-          room.getState(EventTypes.RoomTombstone) == null;
-    }).singleOrNull;
-    if (room == null || room.encrypted || !room.canSendDefaultMessages) {
+    final candidates = client.rooms.where(
+      (room) =>
+          room.membership == Membership.join &&
+          !room.isSpace &&
+          room.getState(EventTypes.RoomTombstone) == null,
+    );
+    final verified = candidates.where((room) => room.isFileExchangeFor(botId));
+    final room = verified.isEmpty
+        ? await _recoverFileExchange(client, candidates)
+        : verified.singleOrNull;
+    if (room == null ||
+        !room.isFileExchangeFor(botId) ||
+        room.membership != Membership.join ||
+        room.getState(EventTypes.RoomTombstone) != null ||
+        room.encrypted ||
+        !room.canSendDefaultMessages) {
       return null;
     }
 
@@ -41,6 +51,47 @@ class _UpdateRoomsTileState extends State<UpdateRoomsTile> {
         .getJoinedMembersByRoom(room.id)
         .timeout(const Duration(seconds: 15));
     if (!setEquals(members?.keys.toSet(), {userId, botId})) return null;
+    return room;
+  }
+
+  // Older clients stored 5s.internal outside the preloaded state cache.
+  // Use the name only to narrow the lookup. The full state includes the
+  // sender, which we must verify before sending a personal report request.
+  Future<Room?> _recoverFileExchange(
+    Client client,
+    Iterable<Room> rooms,
+  ) async {
+    final room = rooms
+        .where(
+          (room) =>
+              room.getState(fiveSInternalEvent) == null &&
+              room.name.trim().toLowerCase() == 'обмен файлами',
+        )
+        .singleOrNull;
+    if (room == null || room.encrypted || !room.canSendDefaultMessages) {
+      return null;
+    }
+
+    final state = await client
+        .getRoomState(room.id)
+        .timeout(const Duration(seconds: 15));
+    if (state.any(
+      (event) =>
+          event.type == EventTypes.RoomTombstone ||
+          event.type == EventTypes.Encryption,
+    )) {
+      return null;
+    }
+    final marker = state
+        .where(
+          (event) =>
+              event.type == fiveSInternalEvent &&
+              event.stateKey == '' &&
+              (event.roomId == null || event.roomId == room.id),
+        )
+        .singleOrNull;
+    if (marker == null) return null;
+    if (room.getState(fiveSInternalEvent) == null) room.setState(marker);
     return room;
   }
 

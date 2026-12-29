@@ -30,6 +30,14 @@ class _Client extends Fake implements Client {
 
   final members = {_bot: RoomMember(), _user: RoomMember()};
   final lookups = <String>[];
+  final stateLookups = <String>[];
+  final state = <MatrixEvent>[];
+
+  @override
+  Future<List<MatrixEvent>> getRoomState(String roomId) async {
+    stateLookups.add(roomId);
+    return state;
+  }
 
   @override
   Future<Map<String, RoomMember>?> getJoinedMembersByRoom(String roomId) async {
@@ -66,6 +74,14 @@ class _Room extends Fake implements Room {
   @override
   final bool canSendDefaultMessages;
   final bool tombstone;
+  StrippedStateEvent? restored;
+
+  @override
+  void setState(StrippedStateEvent state) {
+    expect(state.type, fiveSInternalEvent);
+    restored = state;
+  }
+
   final sent = <Map<String, dynamic>>[];
   final answer = Completer<String?>();
 
@@ -75,6 +91,7 @@ class _Room extends Fake implements Room {
   @override
   StrippedStateEvent? getState(String typeKey, [String stateKey = '']) {
     if (stateKey.isNotEmpty) return null;
+    if (typeKey == fiveSInternalEvent && restored != null) return restored;
     if (typeKey == '5s.internal' && type != null ||
         typeKey == EventTypes.RoomTombstone && tombstone) {
       return StrippedStateEvent(
@@ -174,6 +191,7 @@ void main() {
       await tester.tap(button);
       await tester.pump();
       expect(tester.widget<ListTile>(find.byType(ListTile)).onTap, isNull);
+      expect(client.stateLookups, isEmpty);
       expect(client.lookups, [files.id]);
       expect(other.sent, isEmpty);
       expect(files.sent, [
@@ -208,6 +226,85 @@ void main() {
       expect(rooms.expand((r) => r.sent), isEmpty);
     },
   );
+
+  MatrixEvent marker({
+    String sender = _bot,
+    String roomType = 'attachFiles',
+    String type = fiveSInternalEvent,
+    String roomId = '!files:example.org',
+  }) => MatrixEvent(
+    eventId: r'$marker',
+    originServerTs: DateTime.utc(2025),
+    type: type,
+    senderId: sender,
+    stateKey: '',
+    roomId: roomId,
+    content: {'room_type': roomType},
+  );
+
+  testWidgets('recovers missing state after upgrade and reuses it', (
+    tester,
+  ) async {
+    final files = _Room(type: null);
+    final client = _Client([files])..state.add(marker());
+    files.answer.complete(r'$sent');
+    await show(tester, client);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(files.isFileExchangeFor(_bot), isTrue);
+    expect(files.sent.single['body'], updateMyRoomsCommand);
+    expect(client.lookups, [files.id]);
+    expect(find.textContaining('Сводка придёт'), findsOneWidget);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(client.stateLookups, [files.id]);
+    expect(client.lookups, [files.id, files.id]);
+  });
+
+  testWidgets('remote state cannot bypass verification', (tester) async {
+    for (final state in [
+      <MatrixEvent>[],
+      [marker(sender: '@eve:example.org')],
+      [marker(roomType: 'commonChat')],
+      [marker(roomId: '!other:example.org')],
+      [marker(), marker(type: EventTypes.Encryption)],
+      [marker(), marker(type: EventTypes.RoomTombstone)],
+    ]) {
+      final files = _Room(type: null);
+      final client = _Client([files])..state.addAll(state);
+      await show(tester, client);
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(client.stateLookups, [files.id]);
+      expect(client.lookups, isEmpty);
+      expect(files.sent, isEmpty);
+    }
+  });
+
+  testWidgets('recovered rooms must still be personal', (tester) async {
+    final files = _Room(type: null);
+    final client = _Client([files])..state.add(marker());
+    client.members['@other:example.org'] = RoomMember();
+    await show(tester, client);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(client.lookups, [files.id]);
+    expect(files.sent, isEmpty);
+  });
+
+  testWidgets('does not guess between two namesakes without state', (
+    tester,
+  ) async {
+    final client = _Client([
+      _Room(type: null),
+      _Room(id: '!other:example.org', type: null),
+    ]);
+    await show(tester, client);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(client.stateLookups, isEmpty);
+    expect(client.lookups, isEmpty);
+  });
 
   testWidgets('ambiguous file exchanges are not selected', (tester) async {
     final client = _Client([_Room(), _Room(id: '!more:example.org')]);
